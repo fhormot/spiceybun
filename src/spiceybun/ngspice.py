@@ -670,6 +670,18 @@ class Ngspice:
         """
         self._output_path = output_path
 
+    def _check(self) -> None:
+        """
+        Check the settings before anything is written or simulated.
+        """
+        kinds = [statement.split()[0] for statement in self._analysis]
+
+        for measurement in self.measure.get_measurements():
+            if measurement["analysis"].lower() not in kinds:
+                raise ValueError(
+                    f"Spiceybun: measurement {measurement['name']} needs a {measurement['analysis']} analysis, which was not added."
+                )
+
     def run(self, *, mc: bool = False, mc_runs: int = 350, seed: int = 1) -> dict:
         """
         Run the simulation, once per combination of the values given as lists.
@@ -681,7 +693,13 @@ class Ngspice:
 
         Returns:
                 dict: stdout, stderr, returncode, result_path, measurement_path and conditions. With more than one combination, each is a list with one value per run.
+
+        Raises:
+                ValueError: If a measurement needs an analysis that was not added.
+                RuntimeError: If ngspice fails or writes no results.
         """
+        self._check()
+
         options = {"mc": mc, "mc_runs": mc_runs, "seed": seed}
         combinations = list(
             product(

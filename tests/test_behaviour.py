@@ -196,3 +196,15 @@ def test_equation_definition():
 def test_misspelled_option_raises(tmp_path, call):
     with pytest.raises(TypeError, match="unexpected keyword"):
         call(simulation(tmp_path, DIVIDER))
+
+
+def test_measurement_without_its_analysis_raises(tmp_path):
+    ngspice = simulation(tmp_path, DIVIDER)
+    ngspice.set_variable("r", 1000)
+    ngspice.add_op()
+    ngspice.measure.explicit("meas tran v FIND v(out) AT=5u")
+
+    with pytest.raises(ValueError, match="v needs a tran analysis"):
+        ngspice.run()
+
+    assert not (tmp_path / "sim").exists()
