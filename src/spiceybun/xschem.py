@@ -39,17 +39,34 @@ class Xschem:
         netlist_path.parent.mkdir(parents=True, exist_ok=True)
         netlist_path.unlink(missing_ok=True)
 
-        command = ["xschem", "--netlist", "--spice", "-x", "--quit", "-o", str(output_path), "-N", str(name), str(input_path)]
+        command = [
+            "xschem",
+            "--netlist",
+            "--spice",
+            "-x",
+            "--quit",
+            "-o",
+            str(output_path),
+            "-N",
+            str(name),
+            str(input_path),
+        ]
         output = subprocess.run(command, capture_output=True, text=True, check=False)
 
         netlist = netlist_path.read_text() if netlist_path.exists() else ""
-        missing = [line.strip("* !") for line in netlist.splitlines() if "IS MISSING" in line]
+        missing = [
+            line.strip("* !") for line in netlist.splitlines() if "IS MISSING" in line
+        ]
 
         if missing:
-            raise RuntimeError(f"Spiceybun: Symbols missing in {input_path}:\n" + "\n".join(missing))
+            raise RuntimeError(
+                f"Spiceybun: Symbols missing in {input_path}:\n" + "\n".join(missing)
+            )
 
         if output.returncode != 0 or not netlist:
-            raise RuntimeError(f"Spiceybun: xschem failed with code {output.returncode} on {input_path}.\n{output.stdout}{output.stderr}")
+            raise RuntimeError(
+                f"Spiceybun: xschem failed with code {output.returncode} on {input_path}.\n{output.stdout}{output.stderr}"
+            )
 
         return {
             "stdout": output.stdout,

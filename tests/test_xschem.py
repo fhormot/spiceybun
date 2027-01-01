@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 
 import pytest
@@ -20,9 +19,14 @@ def load_netlist(path: Path) -> list:
         netlist = f.read()
 
     # Remove comments and empty lines
-    netlist = [line for line in netlist.splitlines() if line.strip() and not line.startswith("**")]
+    netlist = [
+        line
+        for line in netlist.splitlines()
+        if line.strip() and not line.startswith("**")
+    ]
 
     return netlist
+
 
 @pytest.fixture
 def xschem_instance():
@@ -30,6 +34,7 @@ def xschem_instance():
     path_netlist = path / "xschem" / "xschem_tb_gain_ac.sch"
 
     return Xschem(path_netlist)
+
 
 def test_netlist_generation(xschem_instance):
     path = Path(__file__).parent
@@ -42,7 +47,9 @@ def test_netlist_generation(xschem_instance):
 
     # Remove comments and empty lines
     netlist_result = load_netlist(result["path"])
-    netlist_expected = load_netlist(Path(__file__).parent / "netlists" / "input_flat_ac.spice")
+    netlist_expected = load_netlist(
+        Path(__file__).parent / "netlists" / "input_flat_ac.spice"
+    )
 
     assert netlist_result == netlist_expected
 
@@ -54,7 +61,9 @@ def test_missing_schematic(tmp_path):
 
 def test_missing_symbol(xschem_instance, tmp_path):
     schematic = tmp_path / "broken.sch"
-    schematic.write_text(Path(xschem_instance.path).read_text().replace("C {res.sym}", "C {nosuch.sym}"))
+    schematic.write_text(
+        Path(xschem_instance.path).read_text().replace("C {res.sym}", "C {nosuch.sym}")
+    )
 
     with pytest.raises(RuntimeError, match="nosuch"):
         Xschem(schematic).netlist(path=tmp_path / "out")

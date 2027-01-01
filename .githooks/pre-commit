@@ -1,0 +1,33 @@
+#!/bin/bash
+cd "$(git rev-parse --show-toplevel)" || exit 1
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+export PDK_ROOT=${PDK_ROOT:-$PWD/../ng-libs}
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+
+git diff --quiet || echo "Note: the checks also see your unstaged changes."
+
+run() { uv run --frozen "${@:2}" >"$logs/$1" 2>&1 </dev/null || touch "$logs/$1.failed"; }
+run lint ruff check . &
+run format ruff format --check . &
+run types pyright &
+run tests pytest -q &
+wait
+
+status=0
+for check in lint format types tests; do
+    if [ -e "$logs/$check.failed" ]; then
+        echo "$check: FAILED"
+        tail -n 40 "$logs/$check"
+        status=1
+    else
+        echo "$check: ok"
+    fi
+done
+[ $status = 0 ] || exit 1
+
+tail -n 1 "$logs/tests"
+now=$(uv run --frozen coverage report --format=total --precision=1)
+before=$(cat .githooks/coverage)
+echo "coverage: $now% (before: $before%)"
+[ "$now" = "$before" ] || echo "To accept the new value: echo $now > .githooks/coverage"
