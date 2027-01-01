@@ -1,73 +1,60 @@
-# SPICEybun
+# SPICEYbun
 
-An NGSPICE wrapper for simplified verification.
+Analog circuit verification with ngspice and Python.
+
+# Install
+
+```sh
+# With uv
+uv add spiceybun
+
+# With pip
+pip install spiceybun
+```
+
+You need:
+
+- Python 3.12 or newer
+- [ngspice](https://ngspice.sourceforge.io) on your `PATH`
+- [xschem](https://xschem.sourceforge.io) on your `PATH` (only for netlists from schematics)
 
 # Usage
 
-```Python
+```python
 from spiceybun.ngspice import Ngspice
 
-# Simulator setup
-simulator = Ngspice(path_netlist)
-simulator.set_output_path(path_output)
+simulator = Ngspice("netlist.spice")
+simulator.set_output_path("results")
 
-simulator.add_transient(500e-9, t_step=10e-12)
-
+simulator.add_transient(500e-9)
 simulator.save_signal("V(v_out)")
 
 output = simulator.run()
+
+# File with the saved signals
+print(output["result_path"])
 ```
 
-## Limits
-
-Give a measurement a `minimum`, a `maximum` or both. `get_report` compares every run with them.
-
-```Python
-simulator.measure.explicit(
-    "meas tran t_rise TRIG v(v_in) VAL=0.75 RISE=1 TARG v(v_out) VAL=0.75 RISE=1",
-    maximum=500e-12,
-)
-
-simulator.run()
-
-report = simulator.get_report()
-```
-
-The report is a DataFrame with one row per measurement and set of conditions. Its `status` is `pass`, `fail` or `no limit`. A measurement without a value is a `fail`.
-
-# Documentation
-TBD
+- The [guide](https://github.com/fhormot/spiceybun/blob/main/docs/guide.md) shows sweeps, limits, corners, Monte Carlo and netlists from xschem.
+- The [minimum example](https://github.com/fhormot/spiceybun/blob/main/examples/01_minimum_example/main.py) is a complete script with its netlist and two measurements.
 
 # Long term roadmap
 
-- [ ] Enabling basic functionality:
-    - [ ] All analysis statements
-        - [x] Transient
-        - [x] OP, DC
-        - [x] AC
-        - [ ] DISTO
-        - [ ] NOISE
-        - [ ] PZ
-        - [ ] SENS
-        - [ ] SP
-        - [ ] TF
-        - [ ] Transient noise
-        - [ ] PSS
-    - [ ] Libraries
-        - [x] Library inclusion
-        - [x] Library sweep
-        - [ ] Library correlation
-    - [ ] Variables
-        - [x] Simple variables
-        - [ ] Equations
-        - [ ] Advanced variable features (distribution, limits, etc.)
-    - [ ] Measurements
-        - [x] Explicit spice input
-- [x] Sweeps
-- [x] Monte Carlo
-- [ ] Advanced features
-    - [x] Netlist from XSchem
-    - [ ] Simulator options
-    - [ ] Report generation
-    - [ ] Simulator error handling
-    - [ ] Parameter alteration
+Still missing:
+
+- **Analyses**
+    - DISTO
+    - NOISE
+    - PZ
+    - SENS
+    - SP
+    - TF
+    - Transient noise
+    - PSS
+- **Variables and libraries**
+    - Equations
+    - Advanced variable features (distribution, limits, etc.)
+    - Library correlation
+- **Simulator**
+    - Simulator options
+    - Parameter alteration

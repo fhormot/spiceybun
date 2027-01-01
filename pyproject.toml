@@ -4,7 +4,7 @@ version = "0.4.0"
 authors = [
     { name="Filip Hormot", email="f.hormot@gmail.com" },
 ]
-description = "A python verification wrapper for SPICE."
+description = "Analog circuit verification with ngspice and Python"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
