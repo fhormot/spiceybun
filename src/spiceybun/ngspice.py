@@ -539,7 +539,14 @@ class Ngspice:
         """
         return self._set_or_add(self._libraries, library_path, "library", section)
 
-    def add_transient(self, t_stop: float | str, **kwargs) -> str:
+    def add_transient(
+        self,
+        t_stop: float | str,
+        *,
+        t_step: float | str | None = None,
+        t_start: float | str = 0,
+        t_max: float | str | None = None,
+    ) -> str:
         """
         Add a transient analysis, replacing an earlier one.
 
@@ -553,14 +560,14 @@ class Ngspice:
                 str: The analysis statement.
         """
         t_stop = float(t_stop)
-        t_start = float(kwargs.get("t_start", 0))
-        t_step = float(kwargs.get("t_step", (t_stop - t_start) / 50))
-        t_max = float(kwargs.get("t_max", t_step * 10))
+        t_start = float(t_start)
+        t_step = (t_stop - t_start) / 50 if t_step is None else float(t_step)
+        t_max = t_step * 10 if t_max is None else float(t_max)
 
         return self._set_analysis(f"tran {t_step} {t_stop} {t_start} {t_max}")
 
     def add_ac(
-        self, f_start: float | str, f_stop: float | str, n: int, **kwargs
+        self, f_start: float | str, f_stop: float | str, n: int, *, type: str = "dec"
     ) -> str:
         """
         Add an AC analysis, replacing an earlier one.
@@ -575,7 +582,7 @@ class Ngspice:
                 str: The analysis statement.
         """
         return self._set_analysis(
-            f"ac {kwargs.get('type', 'dec')} {int(n)} {float(f_start)} {float(f_stop)}"
+            f"ac {type} {int(n)} {float(f_start)} {float(f_stop)}"
         )
 
     def add_op(self) -> str:
@@ -663,7 +670,7 @@ class Ngspice:
         """
         self._output_path = output_path
 
-    def run(self, **kwargs) -> dict:
+    def run(self, *, mc: bool = False, mc_runs: int = 350, seed: int = 1) -> dict:
         """
         Run the simulation, once per combination of the values given as lists.
 
@@ -675,6 +682,7 @@ class Ngspice:
         Returns:
                 dict: stdout, stderr, returncode, result_path, measurement_path and conditions. With more than one combination, each is a list with one value per run.
         """
+        options = {"mc": mc, "mc_runs": mc_runs, "seed": seed}
         combinations = list(
             product(
                 *(
@@ -685,8 +693,8 @@ class Ngspice:
         )
 
         if len(combinations) == 1:
-            self._results = self._run_single_run(variables=combinations[0], **kwargs)
+            self._results = self._run_single_run(variables=combinations[0], **options)
         else:
-            self._results = self._run_sweep(combinations, **kwargs)
+            self._results = self._run_sweep(combinations, **options)
 
         return self.get_sim_output()

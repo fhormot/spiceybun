@@ -182,3 +182,17 @@ def test_equation_definition():
     variable.set_value("2*r")
 
     assert variable.get_value_definition() == ".param gain='2*r'"
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda n: n.run(mc_run=5),
+        lambda n: n.add_transient(1e-5, tstep=1e-7),
+        lambda n: n.add_ac(1, 100, 5, sweep="lin"),
+        lambda n: Xschem("input.sch").netlist(folder="sim"),
+    ],
+)
+def test_misspelled_option_raises(tmp_path, call):
+    with pytest.raises(TypeError, match="unexpected keyword"):
+        call(simulation(tmp_path, DIVIDER))
