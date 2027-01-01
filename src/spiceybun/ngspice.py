@@ -1,6 +1,7 @@
-import os
 import re
+import shlex
 import subprocess
+import warnings
 from itertools import product
 from pathlib import Path
 
@@ -9,689 +10,442 @@ from spiceybun.variable import Variable
 
 
 class Ngspice:
-        def __init__(self, path_netlist, **kwargs):
+        def __init__(self, path_netlist):
                 """
-                Initialize the Ngspice class with the path to the netlist and optional keyword arguments.
-                
-                Args:
-                        path_netlist (str): Path to the netlist file.
-                
+                Read the netlist at `path_netlist` and find its `{variable}` placeholders.
                 """
-                self._netlist           = []
+                self._netlist = []
+                self._analysis = []
+                self._variables = []
+                self._libraries = []
+                self._plots = []
+                self._spiceinit = ''
+                self._plot_all = False
+                self._path_netlist = path_netlist
+                self._output_path = Path(__file__).parent
+                self.measure = Measure_ngspice()
+                self._results = {}
 
-                # Netlist sections
-                self._analysis          = []
-                self._variables         = []
-                self._libraries         = []
-                self._plots             = []
-                self._spiceinit         = ''
-
-                # Control statements
-                self._plot_all          = False
-
-                # Paths
-                self._path_netlist      = path_netlist
-
-                self._output_path       = Path(__file__).parent
-
-                # Measurement control
-                self.measure            = Measure_ngspice()
-
-                # Outputs
-                self._results            = {}
-
-                # Preparation during init
                 self._read_dut_nelist()
-
-# Internal methods
 
         def _read_dut_variables(self) -> None:
                 """
-                Read the netlist and extract variables defined in the netlist. Variables are identified by the pattern '{variable_name}' in the netlist lines. If a variable is found that is not already in the list of variables, it is added to the list.
-
-                Returns:
-                        None
+                Add a variable for each `{name}` in the netlist, in order of appearance.
                 """
+                known = {variable.get_name() for variable in self._variables}
+                names = dict.fromkeys(re.findall(r'\{(\w+)\}', ''.join(self._netlist_dut)))
 
-                variables = []
-
-                for line in self._netlist_dut:
-                        result = re.findall(r'\{\w+\}', line)
-
-                        if len(result) > 0:
-                                variables.extend(result)
-
-                variables = list(set(variables))
-
-                for variable in variables:
-                        name = variable.strip('{}')
-
-                        if not any(v.get_name() == name for v in self._variables):
-                                self._variables.append(Variable(name))
+                self._variables.extend(Variable(name) for name in names if name not in known)
 
         def _read_dut_nelist(self) -> None:
                 """
-                Read the netlist from the specified path and extract variables defined in the netlist. The netlist is read line by line, and variables are identified and stored in the list of variables.
-                
+                Read the netlist file and its variables.
+
                 Raises:
                         ValueError: If the netlist path is empty.
-                        FileNotFoundError: If the netlist file does not exist at the specified path.
-                Returns:
-                        None
+                        FileNotFoundError: If the netlist file does not exist.
                 """
-
                 if not self._path_netlist:
                         raise ValueError("Spiceybun: Netlist path cannot be empty.")
 
-                if not os.path.isfile(self._path_netlist):
+                if not Path(self._path_netlist).is_file():
                         raise FileNotFoundError(f"Spiceybun: The file '{self._path_netlist}' does not exist.")
 
                 with open(self._path_netlist, 'r') as f:
                         self._netlist_dut = f.readlines()
 
-                # TODO: Strip existing control statements
-
-                # Extract variables
                 self._read_dut_variables()
 
-        def _include(self, path, **kwargs) -> str:
+        def _run_folder(self, **kwargs) -> Path:
                 """
-                Include a netlist file in the current netlist. The included file is specified by the `path` argument, and an optional section can be specified using the `section` keyword argument.
-
-                Args:
-                        path (str): The path to the netlist file to include.
-                        section (str, optional): The section of the netlist to include. Default is an empty string, which includes the entire file. If a section is specified, it will be appended to the include statement.
-
-                Returns:
-                        str: The include statement added to the netlist.
+                Get the output folder of a run: the output path, or its subfolder `id` in a sweep.
                 """
+                return Path(self._output_path, kwargs.get('id', ''))
 
-                str = f'.include {path}'
+        def _include(self, path) -> str:
+                """
+                Add an include statement to the netlist and return it.
+                """
+                statement = f'.include {path}'
+                self._netlist.append(statement)
 
-                if 'section' in kwargs:
-                        str = str + ' ' + kwargs['section']
-
-                self._netlist.append(str)
-
-                return str
+                return statement
 
         def _write_netlist_dut(self, **kwargs) -> str:
                 """
-                Write the DUT netlist to a file. The netlist is written to the output directory specified by the `output_path` attribute, and an optional subfolder can be specified using the `id` keyword argument.
-
-                Args:
-                        **kwargs: 
-                        - The `id` keyword can be used to specify a subfolder for the output netlist file. If not provided, the netlist will be written to the main output directory.
-
-                Returns:
-                        str: The path to the written netlist file.
+                Write the DUT netlist to the run folder and return its path.
                 """
+                path = self._run_folder(**kwargs) / 'netlist.spice'
+                path.write_text(''.join(self._netlist_dut))
 
-                subfolder = kwargs.get('id', '')
-
-                output_path = os.path.join(self._output_path, subfolder)
-                output_netlist = os.path.join(output_path, 'netlist.spice')
-
-                with open(output_netlist, 'w') as f:
-                        f.writelines(self._netlist_dut)
-                os.chmod(output_netlist, 0o755)
-
-                return output_netlist
+                return str(path)
 
         def _write_netlist(self, **kwargs) -> str:
                 """
-                Write the complete netlist to a file. The netlist is written to the output directory specified by the `output_path` attribute, and an optional subfolder can be specified using the `id` keyword argument.
-                
-                Args:
-                        **kwargs: 
-                        - The `id` keyword can be used to specify a subfolder for the output netlist file. If not provided, the netlist will be written to the main output directory.
-
-                Returns:
-                        str: The path to the written netlist file.
+                Write the complete testbench netlist to the run folder and return its path.
                 """
-
-                subfolder = kwargs.get('id', '')
-
                 self._add_control(**kwargs)
-
                 self._netlist.append('.end')
 
-                output_path = os.path.join(self._output_path, subfolder)
-                output_netlist = os.path.join(output_path, 'tb_test.spice')
+                path = self._run_folder(**kwargs) / 'tb_test.spice'
+                path.write_text('\n'.join(self._netlist))
+                self._netlist_output = str(path)
 
-                with open(output_netlist, 'w') as f:
-                        f.write('\n'.join(self._netlist))
-                os.chmod(output_netlist, 0o755)
-
-                self._netlist_output = output_netlist
-
-                return output_netlist
+                return self._netlist_output
 
         def _write_run_command(self, **kwargs) -> str:
                 """
-                Write a shell script to run the ngspice simulation. The script is written to the output directory specified by the `output_path` attribute, and an optional subfolder can be specified using the `id` keyword argument.
-
-                Args:
-                        **kwargs:
-                        - The `id` keyword can be used to specify a subfolder for the output command file. If not provided, the command will be written to the main output directory.
-
-                Returns:
-                        str: The path to the written command file.
+                Write a script that runs the simulation and can be rerun by hand, and return its path.
                 """
+                folder = self._run_folder(**kwargs)
+                log = shlex.quote(str(folder / 'output.log'))
+                netlist = shlex.quote(self._netlist_output)
 
-                subfolder = kwargs.get('id', '')
+                path = folder / 'run_command'
+                path.write_text(f'#!/bin/bash\nngspice -b -o {log} {netlist} -a')
+                path.chmod(0o755)
 
-                folder_path = os.path.join(self._output_path, subfolder)
-
-                path_output_netlist = self._netlist_output
-
-                # command_format = "#!/bin/bash\nngspice -i -o {output_path} {input_path} -a || sh"
-                command_format = "#!/bin/bash\nngspice -o {output_path} {input_path} -a"
-                command_format = "#!/bin/bash\nngspice -b -o {output_path} {input_path} -a"
-
-                command_path = os.path.join(folder_path, 'run_command')
-                output_path = os.path.join(folder_path, 'output.log')
-                input_path = path_output_netlist
-
-                netlist_command = command_format.format(
-                        output_path=output_path, 
-                        input_path=input_path
-                        )
-                
-                with open(command_path, 'w') as f:
-                        f.write(netlist_command)
-                os.chmod(command_path, 0o755)
-
-                return command_path
+                return str(path)
 
         def _write_spiceinit(self, **kwargs) -> str:
                 """
-                Write the .spiceinit file to the output directory. If a .spiceinit file has been specified, it will be copied to the output directory. An optional subfolder can be specified using the `id` keyword argument.
-                
-                Args:
-                        **kwargs:
-                        - The `id` keyword can be used to specify a subfolder for the output .spiceinit file. If not provided, the .spiceinit file will be written to the main output directory.
-
-                Returns:
-                        str: The path to the written .spiceinit file.
+                Copy the .spiceinit file, if one is set, to the run folder and return its path.
                 """
-
                 if self._spiceinit == '':
                         return ''
 
-                subfolder = kwargs.get('id', '')
+                path = self._run_folder(**kwargs) / '.spiceinit'
+                path.write_text(Path(self._spiceinit).read_text())
 
-                output_path = os.path.join(self._output_path, subfolder)
-                output_spiceinit = os.path.join(output_path, '.spiceinit')
-
-                with open(self._spiceinit, 'r') as f:
-                        spiceinit_content = f.read()
-
-                with open(output_spiceinit, 'w') as f:
-                        f.write(spiceinit_content)
-                os.chmod(output_spiceinit, 0o755)
-
-                return output_spiceinit
+                return str(path)
 
         def _add_control(self, **kwargs) -> list:
                 """
-                Add control statements to the netlist. Control statements include variable definitions, analysis commands, and measurement commands. The control statements are appended to the netlist.
+                Add parameters, analyses, saved signals and measurements to the netlist.
 
                 Args:
-                        **kwargs: Optional keyword arguments. The `mc` keyword can be used to specify whether to perform a Monte Carlo analysis. If `mc` is set to True, additional control statements for Monte Carlo analysis will be added.
+                        variables (list, optional): Variables and libraries of this run. Default is all of them.
+                        mc (bool, optional): Repeat the analyses as a Monte Carlo loop. Default is False.
+                        mc_runs (int, optional): Number of Monte Carlo runs. Default is 350.
+                        seed (int, optional): Monte Carlo seed. Default is 1.
 
                 Returns:
-                        list: A list of control statements added to the netlist.
+                        list: The statements added to the netlist.
                 """
-
-                # Kwargs
                 mc = kwargs.get('mc', False)
-
-                control_statement = []
-                control_statement.append('\n* Control statements added by spicybun')
-
-                # Parameter definitions
                 variables = kwargs.get('variables', self._libraries + self._variables)
-                for variable in variables:
-                        control_statement.append(variable.get_value_definition())
+
+                statements = ['\n* Control statements added by spicybun']
+                statements.extend(variable.get_value_definition() for variable in variables)
+                statements.append('\n.control')
+                statements.extend(self._netlist_define_measurement_setup(**kwargs))
 
                 if mc:
-                        seed = kwargs.get('seed', 1)
-                        mc_runs = kwargs.get('mc_runs', 350)
+                        statements.extend([
+                                '\n\t* Monte Carlo analysis',
+                                f'\tsetseed {kwargs.get("seed", 1)}',
+                                f'\tlet mc_runs={kwargs.get("mc_runs", 350)}',
+                                '\tlet mc_index=0',
+                                '\n\twhile mc_index < mc_runs',
+                        ])
 
-                # Start of control statements
-                control_statement.append('\n.control')
+                statements.extend(f'\t\t{element}' for element in self._analysis)
 
-                # Section
-                # Measurement file preparation
-                control_statement.extend(self._netlist_define_measurement_setup(**kwargs))
-
-                # Section Monte Carlo
-                if mc:
-                        control_statement.append('\n\t* Monte Carlo analysis')
-                        control_statement.append(f'\tsetseed {seed}')
-                        control_statement.append(f'\tlet mc_runs={mc_runs}')
-                        control_statement.append('\tlet mc_index=0')
-
-                        control_statement.append('\n\twhile mc_index < mc_runs')
-
-                # Section
-                # Append analysis
-                for element in self._analysis:
-                        control_statement.append(f'\t\t{element}')
-
-                        # suffix = element.split()[0]
-
-                # Section
-                # Save statements
-                # TODO: Wrap measurements and save statments with their respective analysis
-                control_statement.extend(self._netlist_define_plot(**kwargs))
-
-                # Measureement definition and write to file
-                control_statement.extend(self._netlist_define_measurement_write(**kwargs))
+                statements.extend(self._netlist_define_plot(**kwargs))
+                statements.extend(self._netlist_define_measurement_write(**kwargs))
 
                 if mc:
-                        control_statement.append('\n\t\tlet mc_index = mc_index + 1')
-                        control_statement.append('\t\treset')
+                        statements.extend([
+                                '\n\t\tlet mc_index = mc_index + 1',
+                                '\t\treset',
+                                '\n\t* End of Monte Carlo iteration',
+                                '\tend',
+                        ])
 
-                        control_statement.append('\n\t* End of Monte Carlo iteration')
-                        control_statement.append('\tend')
+                statements.extend(['\n\texit', '.endc\n'])
 
-                control_statement.append('\n\texit')
-                control_statement.append('.endc\n')
-
-                self._netlist.extend(control_statement)
-                return control_statement
+                self._netlist.extend(statements)
+                return statements
 
         def _netlist_define_plot(self, **kwargs) -> list:
                 """
-                Define the plot statements for the netlist. The plot statements specify which signals to save during the simulation. If the `plot_all` flag is set to True, all signals will be saved; otherwise, only the specified signals will be saved.
-
-                Args:
-                        **kwargs: 
-                        - The `id` keyword can be used to specify a subfolder for the output plot files. If not provided, the plot files will be written to the main output directory.
-
-                Returns:
-                        list: A list of plot statements added to the netlist.
+                Get the statements that write the saved signals to `output.raw`.
                 """
+                path = self._run_folder(**kwargs) / 'output.raw'
+                statements = ['\n\t\tset wr_vecnames', '\t\tset wr_singlescale']
 
-                control_statement = []
-
-                subfolder = kwargs.get('id', '')
-                output_path = os.path.join(self._output_path, subfolder, 'output.raw')
-
-                # Keep vector names in the header
-                control_statement.append('\n\t\tset wr_vecnames')
-                
-                # Use a single scale (column) for all signals
-                control_statement.append('\t\tset wr_singlescale')
-
-                if not self._plot_all:
-                        control_statement.append(f'\t\twrdata {output_path} {' '.join(self._plots)}')
+                if self._plot_all:
+                        statements.extend(['\t\tsave all', f'\t\twrdata {path} all'])
                 else:
-                        control_statement.append('\t\tsave all')
-                        control_statement.append(f'\t\twrdata {output_path} all')
+                        statements.append(f'\t\twrdata {path} {" ".join(self._plots)}')
 
-                return control_statement
+                return statements
 
         def _netlist_define_measurement_setup(self, **kwargs) -> list:
                 """
-                Define the measurement setup for the netlist. This method prepares the measurement output file and writes a header with the names of the measurements to be performed during the simulation.
-
-                Args:
-                        **kwargs:
-                        - The `id` keyword can be used to specify a subfolder for the output measurement file. If not provided, the measurement file will be written to the main output directory.
-
-                Returns:
-                        list: A list of control statements for the measurement setup added to the netlist.
+                Get the statements that start the measurement file with a header of names.
                 """
-
-                control_statement = []
-
-                subfolder = kwargs.get('id', '')
-                output_path = os.path.join(self._output_path, subfolder, 'results', 'measurements.raw')
-
-
                 measurements = self.measure.get_measurements()
-                if len(measurements)>0:
-                        control_statement.append('\t*Prepare measurement output file with a header')
-                        measurement_list = ' '.join([measure['name'] for measure in measurements])
-                        control_statement.append(f'\techo "{measurement_list}" > {output_path}')
 
-                return control_statement
+                if not measurements:
+                        return []
+
+                path = self._run_folder(**kwargs) / 'results' / 'measurements.raw'
+                names = ' '.join(measure['name'] for measure in measurements)
+
+                return ['\t*Prepare measurement output file with a header', f'\techo "{names}" > {path}']
 
         def _netlist_define_measurement_write(self, **kwargs) -> list:
                 """
-                Define the measurement write statements for the netlist. This method appends the measurement commands to the netlist, which will be executed during the simulation to perform the specified measurements and write the results to a file.
-
-                Args:
-                        **kwargs:
-                        - The `id` keyword can be used to specify a subfolder for the output measurement file. If not provided, the measurement file will be written to the main output directory.
-
-                Returns:
-                        list: A list of control statements for the measurement write commands added to the netlist.
+                Get the statements that run the measurements and append their values to the measurement file.
                 """
-
-                control_statement = []
-
-                subfolder = kwargs.get('id', '')
-                output_path = os.path.join(self._output_path, subfolder, 'results', 'measurements.raw')
-
-                control_statement.append('\n\t\t* Measurements')
-
                 measurements = self.measure.get_measurements()
-                for measure in measurements:
-                        control_statement.append(f'\t\t{measure["measure"]}')
+                statements = ['\n\t\t* Measurements']
+                statements.extend(f'\t\t{measure["measure"]}' for measure in measurements)
 
-                if len(measurements) > 0:
-                        control_statement.append('\n\t\t* Measurement output in separate files')
-                        measurement_list = ' '.join([f'$&{measure['name']}' for measure in measurements])
-                        control_statement.append(f'\t\techo "{measurement_list}" >> {output_path}')
+                if measurements:
+                        path = self._run_folder(**kwargs) / 'results' / 'measurements.raw'
+                        values = ' '.join(f'$&{measure["name"]}' for measure in measurements)
+                        statements.append('\n\t\t* Measurement output in separate files')
+                        statements.append(f'\t\techo "{values}" >> {path}')
 
-                return control_statement
+                return statements
 
         def _run_single_run(self, **kwargs) -> dict:
                 """
-                Run a single simulation with the current netlist and settings. The simulation is executed using the ngspice command, and the output is captured. The results are stored in a dictionary, which includes the standard output, standard error, return code, result path, and measurement path.
-                
-                Args:
-                        **kwargs:
-                        - The `id` keyword can be used to specify a subfolder for the output files. If not provided, the output files will be written to the main output directory.
-                        
+                Run one simulation.
+
                 Returns:
-                        dict: A dictionary containing simulation output results, including stdout, stderr, return code, result path, and measurement path.
+                        dict: stdout, stderr, returncode, result_path, measurement_path and conditions.
+
+                Raises:
+                        RuntimeError: If ngspice fails or writes no measurements.
                 """
+                self._netlist = []
 
-                subfolder = kwargs.get('id', '')
+                folder = self._run_folder(**kwargs)
+                log_path = folder / 'output.log'
+                measurement_path = folder / 'results' / 'measurements.raw'
 
-                output_path = os.path.join(self._output_path, subfolder)
+                measurement_path.parent.mkdir(parents=True, exist_ok=True)
+                log_path.unlink(missing_ok=True)
+                measurement_path.unlink(missing_ok=True)
 
-                # Verify the output folder exists
-                if not os.path.exists(output_path):
-                        os.makedirs(output_path)
-                        os.chmod(output_path, 0o755)
-
-                # Verify that the results folder is available
-                if not os.path.exists(os.path.join(output_path, "results")):
-                        os.makedirs(os.path.join(output_path, "results"))
-                        os.chmod(os.path.join(output_path, "results"), 0o755)
-
-                path_input_netlist = self._write_netlist_dut(**kwargs)
+                self._include(self._write_netlist_dut(**kwargs))
                 self._write_spiceinit(**kwargs)
-
-                self._include(path_input_netlist)
                 self._write_netlist(**kwargs)
-
                 command_path = self._write_run_command(**kwargs)
 
-                output = subprocess.run(
-                        command_path, 
-                        # env=self.env, 
-                        shell=True, 
-                        capture_output=True, 
-                        text=True,
-                        check=True
-                )
+                variables = kwargs.get('variables', self._libraries + self._variables)
+                conditions = {variable.get_name(): variable.get_value() for variable in variables}
 
-                run_path = os.path.join(output_path, 'run.log')
+                output = subprocess.run(['bash', command_path], capture_output=True, text=True, check=False)
 
-                with open(run_path, 'w') as f:
-                        f.write(output.stdout)
-                os.chmod(command_path, 0o755)
+                if output.returncode != 0:
+                        raise RuntimeError(f"Spiceybun: ngspice failed with code {output.returncode} at {conditions}.\n{self._failure_reason(log_path, output.stderr)}\nFull log: {log_path}")
 
-                return_dict = {
+                if self.measure.get_measurements() and not measurement_path.exists():
+                        raise RuntimeError(f"Spiceybun: ngspice wrote no measurements at {conditions}. Full log: {log_path}")
+
+                (folder / 'run.log').write_text(output.stdout)
+
+                return {
                         'stdout': output.stdout,
                         'stderr': output.stderr,
                         'returncode': output.returncode,
-                        'result_path': os.path.join(output_path, 'output.raw'),
-                        'measurement_path': os.path.join(output_path, 'results', 'measurements.raw')
+                        'result_path': str(folder / 'output.raw'),
+                        'measurement_path': str(measurement_path),
+                        'conditions': conditions
                         }
 
-                return return_dict
+        def _failure_reason(self, log_path: Path, stderr: str) -> str:
+                """
+                Get the error lines of a failed simulation from its log, or the end of the log if none are marked as errors.
+                """
+                log = log_path.read_text(errors='replace') if log_path.exists() else ''
+                lines = [line for line in (log + '\n' + stderr).splitlines() if line.strip()]
+                errors = [line for line in lines if re.search(r'error|fatal|could not find|unknown', line, re.IGNORECASE)]
+
+                return '\n'.join(errors[:10] or lines[-10:])
 
         def _run_sweep(self, sweep_list, **kwargs) -> dict:
                 """
-                Run a sweep of simulations with the current netlist and settings. The sweep is performed over all combinations of variations specified in the `sweep_list`. Each combination is executed as a separate simulation, and the results are collected in a list of dictionaries.
-
-                Args:
-                        sweep_list (list): A list of combinations of variations to be simulated. Each combination is a list of Variable objects representing the variations for that run.
-                        **kwargs:
-                        - The `id` keyword can be used to specify a subfolder for the output files. If not provided, the output files will be written to the main output directory.
+                Run one simulation per combination of variables, each in its own numbered subfolder.
 
                 Returns:
-                        dict: A dictionary containing simulation output results for each run in the sweep. The results are organized by keys, with each key corresponding to a list of values for that key across all runs.
+                        dict: The keys of a single run, each with a list of values, one per run.
                 """
+                results = [self._run_single_run(variables=run, id=f'{idx}', **kwargs) for idx, run in enumerate(sweep_list)]
 
-                results = []
+                return {key: [result[key] for result in results] for key in results[0]}
 
-                for idx, run in enumerate(sweep_list):
-                        self._netlist = []
-                        results.append(self._run_single_run(variables=run, id=f'{idx}', **kwargs))
+        def _set_or_add(self, variables: list, name: str, type: str, value) -> dict:
+                """
+                Set the value of the named variable in the list, adding it if it is not there.
+                """
+                variable = next((v for v in variables if v.get_name() == name), None)
 
-                return { key: [d[key] for d in results] for key in results[0].keys()}
+                if variable is None:
+                        variable = Variable(name=name, type=type)
+                        variables.append(variable)
 
-# Public methods
+                variable.set_value(value)
+
+                return variable.get_dict()
+
+        def _set_analysis(self, statement: str) -> str:
+                """
+                Add an analysis statement, replacing an earlier one of the same kind.
+                """
+                kind = statement.split()[0]
+                self._analysis = [x for x in self._analysis if not x.startswith(kind)]
+                self._analysis.append(statement)
+
+                return statement
 
         def get_variables(self) -> list:
                 """
-                Get the list of variables in the netlist.
-
-                Returns:
-                        list: A list of dictionaries representing available variables.
+                Get the name and value of each variable in the netlist.
                 """
-
                 return [variable.get_dict() for variable in self._variables]
 
         def get_sim_output(self) -> dict:
                 """
-                Get the simulation output results.
-
-                Returns:
-                        dict: A dictionary containing simulation output results, including stdout, stderr, return code, result path, and measurement path.
+                Get the output of the last run, as returned by `run`.
                 """
                 return self._results
 
         def get_measurements(self) -> list:
                 """
-                Get the list of measurements resulted from the simulation.
-                
+                Get the measurements of the last run.
+
                 Returns:
-                        list: A list of dictionaries representing resulting measurements. Measurements are returned as a list of pandas DataFrames, one for each measurement file generated during the simulation. Returns an empty list if no measurements were defined or generated.
+                        list: One pandas DataFrame per run, with the conditions of the run in `attrs`. Empty if nothing was measured.
+
+                Warns:
+                        UserWarning: If a measurement has no value in one or more runs.
                 """
+                output = self.get_sim_output()
 
-                locations = self.get_sim_output()
-
-                if 'measurement_path' not in locations:
+                if 'measurement_path' not in output:
                         return []
+
+                locations, conditions = output['measurement_path'], output['conditions']
+
+                if not isinstance(locations, list):
+                        locations, conditions = [locations], [conditions]
 
                 results = []
 
-                locations = locations['measurement_path']
-                locations = [locations] if type(locations) is not list else locations
+                for location, condition in zip(locations, conditions):
+                        if not Path(location).exists():
+                                continue
 
-                for location in locations:
-                        if os.path.exists(location):
-                                results.append(self.measure.process_measure(location))
+                        measurement = self.measure.process_measure(location)
+                        measurement.attrs = dict(condition)
+                        results.append(measurement)
+
+                        for name, failed in measurement.isna().sum().items():
+                                if failed:
+                                        warnings.warn(f"Spiceybun: {name} has no value in {failed} of {len(measurement)} runs at {condition}.", stacklevel=2)
 
                 return results
 
-        def set_variable(self, name: str, value: float | str | list) -> dict | None:
+        def set_variable(self, name: str, value: float | str | list) -> dict:
                 """
-                Set the value of a variable.
-
-                Args:
-                        name (str): The name of the variable.
-                        value (int | float | str | list): The value to set. Setting the value to a list will create multiple variations of the netlist for each value in the list.
+                Set the value of a netlist variable. A list runs one simulation per value.
 
                 Returns:
-                        dict | None: A dictionary representing the updated variable, or None if the variable was not found.
-                """
+                        dict: The name and value of the variable.
 
+                Raises:
+                        ValueError: If the netlist has no variable with this name.
+                """
                 for variable in self._variables:
                         if variable.get_name() == name:
                                 variable.set_value(value)
                                 return variable.get_dict()
 
-                return None
+                known = ', '.join(sorted(variable.get_name() for variable in self._variables)) or 'none'
+                raise ValueError(f"Spiceybun: No variable '{name}' in {self._path_netlist}. Known variables: {known}.")
 
         def set_temperature(self, temperature: float | str | list) -> dict:
                 """
-                Set the temperature for the simulation. If a temperature variable already exists, it will be updated; otherwise, a new temperature variable will be created.
-
-                Args:
-                        temperature (int | float | str | list): The temperature value(s) to set. Setting the value to a list will create multiple variations of the netlist for each value in the list.
+                Set the simulation temperature in °C. A list runs one simulation per value.
 
                 Returns:
-                        dict: A dictionary representing the updated or newly created temperature variable.
+                        dict: The name and value of the temperature variable.
                 """
-
-                for variable in self._variables:
-                        if variable.get_name() == 'temperature':
-                                variable.set_value(temperature)
-                                return variable.get_dict()
-
-                temp = Variable(name='temperature', type='temperature')
-                temp.set_value(temperature)
-
-                self._variables.append(temp)
-
-                return temp.get_dict()
+                return self._set_or_add(self._variables, 'temperature', 'temperature', temperature)
 
         def add_library(self, library_path: str, section: str | list = '') -> dict:
                 """
-                Add a library to the netlist. If the library already exists, it will be updated with the new section; otherwise, a new library will be created.
-
-                Args:
-                        library_path (str): The path to the library file.
-                        section (str): The section of the library to include. Default is an empty string. Setting the value to a list will create multiple variations of the netlist for each value in the list.
+                Add a library, or change the section of one already added. A list of sections runs one simulation per section.
 
                 Returns:
-                        dict: A dictionary representing the added or updated library.
+                        dict: The path and section of the library, as name and value.
                 """
-
-                for library in self._libraries:
-                        if library.get_name() == library_path:
-                                library.set_value(section)
-                                return library.get_dict()
-
-                library = Variable(name=library_path, type='library')
-                library.set_value(section)
-                self._libraries.append(library)
-
-                return library.get_dict()
+                return self._set_or_add(self._libraries, library_path, 'library', section)
 
         def add_transient(self, t_stop: float | str, **kwargs) -> str:
                 """
-                Add a transient analysis statement to the netlist. If a transient statement already exists, it will be overwritten with the new parameters.
-                
+                Add a transient analysis, replacing an earlier one.
+
                 Args:
-                        t_stop (float): The stop time for the transient analysis.
-                        t_step (float, optional): The time step for the transient analysis. Default is calculated as (t_stop - t_start) / 50.
-                        t_start (float, optional): The start time for the transient analysis. Default is 0.
-                        t_max (float, optional): The maximum time for the transient analysis. Default is 10 times the time step.
+                        t_stop (float): Stop time.
+                        t_step (float, optional): Time step. Default is (t_stop - t_start) / 50.
+                        t_start (float, optional): Start time. Default is 0.
+                        t_max (float, optional): Largest time step. Default is 10 times t_step.
 
                 Returns:
-                        str: The transient analysis statement added to the netlist.
+                        str: The analysis statement.
                 """
-
-                # Overwrite previous transient statement if it exists
-                self._analysis = [x for x in self._analysis if not x.startswith("tran")]
-
-                # TODO: Calculate suggested/maximum steps
-                # Step 1: calculate based on stop time --> Bad for long sims with sharp transients
-                # Step 2: Find/assume fastest signal in netlist and adjust t_step accordingly
-                # --> Not accounting for fast digital signals 
-                # TODO: Define transient statement using variables
                 t_stop = float(t_stop)
                 t_start = float(kwargs.get('t_start', 0))
                 t_step = float(kwargs.get('t_step', (t_stop-t_start)/50))
                 t_max = float(kwargs.get('t_max', t_step*10))
 
-                transient_statement = f'tran {t_step} {t_stop} {t_start} {t_max}'
-
-                self._analysis.append(transient_statement)
-
-                return transient_statement
+                return self._set_analysis(f'tran {t_step} {t_stop} {t_start} {t_max}')
 
         def add_ac(self, f_start: float | str, f_stop: float | str, n: int, **kwargs) -> str:
                 """
-                Add an AC analysis statement to the netlist. If an AC statement already exists, it will be overwritten with the new parameters.
+                Add an AC analysis, replacing an earlier one.
 
                 Args:
-                        f_start (float): The start frequency for the AC analysis.
-                        f_stop (float): The stop frequency for the AC analysis.
-                        n (int): The number of points per decade for the AC analysis.
-                        type (str, optional): The type of AC analysis. Default is 'dec' for a decade sweep. Other options include 'oct' for an octave sweep and 'lin' for a linear sweep.
+                        f_start (float): Start frequency.
+                        f_stop (float): Stop frequency.
+                        n (int): Number of points: per decade, per octave, or in total for a linear sweep.
+                        type (str, optional): 'dec', 'oct' or 'lin'. Default is 'dec'.
 
                 Returns:
-                        str: The AC analysis statement added to the netlist.
+                        str: The analysis statement.
                 """
-                # Overwrite previous AC statement if it exists
-                self._analysis = [x for x in self._analysis if not x.startswith("ac")]
-
-                f_start = float(f_start)
-                f_stop = float(f_stop)
-                n_x = int(n)
-
-                type = kwargs.get('type', 'dec')
-
-                ac_statement = f'ac {type} {n_x} {f_start} {f_stop}'
-
-                self._analysis.append(ac_statement)
-
-                return ac_statement
+                return self._set_analysis(f"ac {kwargs.get('type', 'dec')} {int(n)} {float(f_start)} {float(f_stop)}")
 
         def add_op(self) -> str:
                 """
-                Add an operating point analysis statement to the netlist. If an operating point statement already exists, it will be overwritten.
-
-                Returns:
-                        str: The operating point analysis statement added to the netlist.
+                Add an operating point analysis and return its statement.
                 """
-                # Overwrite previous operating point statement if it exists
-                self._analysis = [x for x in self._analysis if not x.startswith("op")]
-
-                op_statement = 'op'
-
-                self._analysis.append(op_statement)
-
-                return op_statement
+                return self._set_analysis('op')
 
         def add_dc(self, source: str, start: float | str, stop: float | str, step: float | str) -> str:
                 """
-                Add a DC sweep analysis statement to the netlist. If a DC statement already exists, it will be overwritten with the new parameters.
+                Add a DC sweep, replacing an earlier one.
 
                 Args:
-                        source (str): The name of the source to sweep. Source can be  independent voltage or current source, a resistor, or the circuit temperature.
-                        start (float): The start value for the DC sweep.
-                        stop (float): The stop value for the DC sweep.
-                        step (float): The step size for the DC sweep.
+                        source (str): What to sweep: a voltage or current source, a resistor, or the temperature.
+                        start (float): Start value.
+                        stop (float): Stop value.
+                        step (float): Step size.
 
                 Returns:
-                        str: The DC sweep analysis statement added to the netlist.
+                        str: The analysis statement.
                 """
-                # Overwrite previous DC statement if it exists
-                self._analysis = [x for x in self._analysis if not x.startswith("dc")]
-
-                start = float(start)
-                stop = float(stop)
-                step = float(step)
-
-                dc_statement = f'dc {source} {start} {stop} {step}'
-
-                self._analysis.append(dc_statement)
-
-                return dc_statement
+                return self._set_analysis(f'dc {source} {float(start)} {float(stop)} {float(step)}')
 
         def add_spiceinit(self, spiceinit_path) -> str:
                 """
-                Define the path to a .spiceinit file to be used during the simulation. If a .spiceinit file already exists, it will be overwritten with the new path.
-
-                Args:
-                        spiceinit_path (str): The path to the .spiceinit file.
-
-                Returns:
-                        str: The path to the .spiceinit file.
+                Set the .spiceinit file to use, and return its path.
                 """
                 self._spiceinit = spiceinit_path
 
@@ -699,86 +453,49 @@ class Ngspice:
 
         def save_signal(self, signal: str | list) -> list:
                 """
-                Specify the signals to be saved during the simulation. If signals have already been specified, the new signals will be added to the existing list.
-
-                Args:
-                        signal (str or list): The signal or signals to be saved.
-
-                Returns:
-                        list: The updated list of signals to be saved.
+                Add one signal or a list of signals to save, and return all saved signals.
 
                 Raises:
-                        ValueError: If the signal is not a string or a list of strings.
+                        TypeError: If the signal is not a string or a list.
                 """
                 if not isinstance(signal, (str, list)):
                         raise TypeError("Spiceybun: Signal must be a string or a list of strings.")
-                
-                #TODO: Check if valid net/port
-                #TODO: Remove duplicates from self._plots
-                if type(signal) is list:
-                        self._plots.extend(signal)
-                else:
-                        self._plots.append(signal)
+
+                self._plots.extend([signal] if isinstance(signal, str) else signal)
 
                 return self._plots
 
         def save_signal_all(self, flag) -> bool:
                 """
-                Set a flag to save all signals during the simulation. If the flag is set to True, all signals will be saved; if set to False, only specified signals will be saved.
-
-                Args:
-                        flag (bool): A boolean flag indicating whether to save all signals (True) or not (False).
-
-                Returns:
-                        bool: The updated flag indicating whether to save all signals.
+                Choose whether to save all signals instead of only the listed ones, and return the choice.
                 """
-
                 self._plot_all = flag
 
                 return self._plot_all
 
         def set_output_path(self, output_path) -> None:
                 """
-                Define the path to the output directory for the simulation results.
-
-                Args:
-                        output_path (str): The path to the output directory.
-
-                Returns:
-                        None
-
-                Raises:
-                        ValueError: If the output path is empty.
+                Set the folder for the simulation results.
                 """
-
                 self._output_path = output_path
 
         def run(self, **kwargs) -> dict:
                 """
-                Run the simulation with the current netlist and settings. If there are no variations in variables or libraries, a single run will be executed; otherwise, a sweep of all combinations of variations will be performed.
+                Run the simulation, once per combination of the values given as lists.
 
                 Args:
-                        **kwargs: 
-                        - mc (bool): Flag to indicate whether to perform a Monte Carlo analysis. Default is False.
-                        - mc_runs (int): Number of Monte Carlo runs to perform. Default is 350.
+                        mc (bool, optional): Run a Monte Carlo analysis. Default is False.
+                        mc_runs (int, optional): Number of Monte Carlo runs. Default is 350.
+                        seed (int, optional): Monte Carlo seed. Default is 1.
 
                 Returns:
-                        dict: A dictionary containing simulation output results, including stdout, stderr, return code, result path, and measurement path. If a sweep is performed, the results will be a list of dictionaries, one for each run in the sweep.
+                        dict: stdout, stderr, returncode, result_path, measurement_path and conditions. With more than one combination, each is a list with one value per run.
                 """
+                combinations = list(product(*(variable.get_split() for variable in self._libraries + self._variables)))
 
-                total_variations = self._libraries + self._variables
-
-                if len(total_variations) == 0:
-                        self._results = self._run_single_run(**kwargs)
-                        return self.get_sim_output()
-                
-                #Create all variation combinations
-                permutation_pre_list = [variable.get_split() for variable in total_variations]
-                permutations = list(product(*permutation_pre_list))
-
-                if len(permutations) == 1:
-                        self._results = self._run_single_run(**kwargs)
+                if len(combinations) == 1:
+                        self._results = self._run_single_run(variables=combinations[0], **kwargs)
                 else:
-                        self._results =  self._run_sweep(permutations, **kwargs)
+                        self._results = self._run_sweep(combinations, **kwargs)
 
                 return self.get_sim_output()

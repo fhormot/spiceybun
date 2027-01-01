@@ -1,4 +1,3 @@
-import os
 import subprocess
 from pathlib import Path
 
@@ -13,30 +12,37 @@ class Xschem:
 
         Returns:
             dict: A dictionary containing the generated netlist and associated information.
+
+        Raises:
+            FileNotFoundError: If the schematic does not exist.
+            RuntimeError: If a symbol is missing or xschem writes no netlist.
         """
 
         input_path = self.path
         output_path = kwargs.get("path", Path(input_path).parent)
         name = kwargs.get("name", Path(input_path).with_suffix(".spice").name)
 
-        command_format = "xschem --netlist --spice -x --quit -o {output_path} -N {name} {input_path}"
+        if not Path(input_path).is_file():
+            raise FileNotFoundError(f"Spiceybun: Schematic not found: {input_path}")
 
-        netlist_command = command_format.format(output_path=output_path, name=name, input_path=input_path)
+        netlist_path = Path(output_path, name)
+        netlist_path.parent.mkdir(parents=True, exist_ok=True)
+        netlist_path.unlink(missing_ok=True)
 
-        # Check if the output directory exists
-        if not os.path.exists(output_path):
-            os.makedirs(output_path)
-        os.chmod(output_path, 0o755)
+        command = ["xschem", "--netlist", "--spice", "-x", "--quit", "-o", str(output_path), "-N", str(name), str(input_path)]
+        output = subprocess.run(command, capture_output=True, text=True, check=False)
 
-        output = subprocess.run(netlist_command, 
-                                # env=self.env, 
-                                shell=True, 
-                                capture_output=True, 
-                                text=True,
-                                check=False)
+        netlist = netlist_path.read_text() if netlist_path.exists() else ""
+        missing = [line.strip("* !") for line in netlist.splitlines() if "IS MISSING" in line]
+
+        if missing:
+            raise RuntimeError(f"Spiceybun: Symbols missing in {input_path}:\n" + "\n".join(missing))
+
+        if output.returncode != 0 or not netlist:
+            raise RuntimeError(f"Spiceybun: xschem failed with code {output.returncode} on {input_path}.\n{output.stdout}{output.stderr}")
 
         return {
             "stdout": output.stdout,
             "stderr": output.stderr,
-            "path": f"{output_path}/{name}",
+            "path": str(netlist_path),
         }

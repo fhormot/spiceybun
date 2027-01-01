@@ -45,3 +45,16 @@ def test_netlist_generation(xschem_instance):
     netlist_expected = load_netlist(Path(__file__).parent / "netlists" / "input_flat_ac.spice")
 
     assert netlist_result == netlist_expected
+
+
+def test_missing_schematic(tmp_path):
+    with pytest.raises(FileNotFoundError, match="nosuch.sch"):
+        Xschem(tmp_path / "nosuch.sch").netlist(path=tmp_path)
+
+
+def test_missing_symbol(xschem_instance, tmp_path):
+    schematic = tmp_path / "broken.sch"
+    schematic.write_text(Path(xschem_instance.path).read_text().replace("C {res.sym}", "C {nosuch.sym}"))
+
+    with pytest.raises(RuntimeError, match="nosuch"):
+        Xschem(schematic).netlist(path=tmp_path / "out")

@@ -6,10 +6,6 @@ class Measure_ngspice():
 
                 self._results = pd.DataFrame()
 
-# Internal methods
-
-# Public methods
-
         def get_measurements(self) -> list:
                 return self._measure
         

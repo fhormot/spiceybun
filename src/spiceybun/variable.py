@@ -1,5 +1,4 @@
 from enum import Enum
-from typing import Literal
 import copy
 
 class Variable:
@@ -9,17 +8,10 @@ class Variable:
                 EQUATION = 'equation'
                 TEMPERATURE = 'temperature'
 
-        # Define allowed types for type hints
-        TypeLiteral = Literal['variable', 'equation', 'library', 'temperature']
-
-        def __init__(self, name: str, type: TypeLiteral = 'variable') -> None:
+        def __init__(self, name: str, type: str = 'variable') -> None:
                 self._name = name
                 self._type = self._Type(type).value
                 self._value = ''
-                self._path = ''
-
-                if self._type == self._Type.LIBRARY.value:
-                        self._path = name
 
         def get_name(self) -> str:
                 return self._name
@@ -32,12 +24,11 @@ class Variable:
                         return f".param {self._name}='{self._value}'"
 
                 if self._type == self._Type.LIBRARY.value:
-                        return f'.lib {self._path} {self._value}'
+                        return f'.lib {self._name} {self._value}'
 
                 if self._type == self._Type.TEMPERATURE.value:
                         return f'.temp {self._value}'
 
-                # Variable
                 return f'.param {self._name}={self._value}'
         
         def set_value(self, value: int | float | str | list) -> None:
@@ -51,7 +42,7 @@ class Variable:
 
                 return_list = []
 
-                for idx, variable in enumerate(value):
+                for variable in value:
                         object_copy = copy.deepcopy(self)
 
                         object_copy.set_value(variable)

@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning].
 #### Ngspice class
 
 - AC, DC, OP analysis
+- `conditions` in the run output and in the `attrs` of each measurement DataFrame: corner, temperature and variables of the run
+- Warning when a measurement has no value
 
 #### Xschem class
 
@@ -20,11 +22,33 @@ and this project adheres to [Semantic Versioning].
 
 ### Changed
 
+#### Ngspice class
+
+- `set_variable` raises `ValueError` for a name the netlist does not have, instead of returning `None`
+
 ### Deprecated
 
 ### Removed
 
+- `numpy` dependency, which was not used
+
+#### Ngspice class
+
+- Unused arguments: `**kwargs` of `Ngspice`
+
 ### Fixed
+
+#### Ngspice class
+
+- A failed simulation raises `RuntimeError` with the ngspice error and the conditions, instead of `CalledProcessError`
+- Measurements from an earlier run are deleted before a new run
+- A variable or library given as a list with one value
+- A second `run()` no longer adds to the netlist of the first
+- Variables keep the order they have in the netlist
+
+#### Xschem class
+
+- A missing schematic, missing symbol or failed export raises an error
 
 ### Security
 

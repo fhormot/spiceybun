@@ -1,3 +1,4 @@
+import math
 import os
 from pathlib import Path
 
@@ -29,7 +30,7 @@ def set_env_var():
 
     # Restore the original value
     if original_pdk is None:
-        os.environ.pop("$PDK", None)
+        os.environ.pop("PDK", None)
     else:
         os.environ["PDK"] = original_pdk
 
@@ -69,10 +70,6 @@ def ngspice_no_variables():
 
     ngspice.save_signal('V(v_out)')
     ngspice.save_signal('V(v_in)')
-
-    ngspice.set_variable('v_vdd', '1.5')
-    ngspice.set_variable('t_edge', '500e-12')
-    ngspice.set_variable('c_load', '1e-15')
 
     ngspice.measure.explicit('meas tran t_delay_l2h TRIG V(v_in) VAL=0.75 RISE=1 TARG V(v_out) VAL=0.75 RISE=1')
     ngspice.measure.explicit('meas tran t_delay_h2l TRIG V(v_in) VAL=0.75 FALL=1 TARG V(v_out) VAL=0.75 FALL=1')
@@ -164,11 +161,6 @@ def ngspice_variables_lib(set_env_var):
     ngspice.save_signal_all(False)
 
     return ngspice
-
-@pytest.mark.skip
-def test_environment(set_env_var):
-    print(f'$PDK: {os.environ.get("PDK")}')
-    print(f'$PDK_ROOT: {os.environ.get("PDK_ROOT")}')
 
 def test_netlist_doesnt_exist():
     with pytest.raises(ValueError):
@@ -305,6 +297,22 @@ def test_run_single_no_variables(ngspice_no_variables):
 
     measurement =  measurements[0]
     assert list(measurement.columns.values) == ['t_delay_l2h', 't_delay_h2l', 't_fail']
+
+    rc_delay = math.log(2) * 10e3 * 1e-12
+    assert measurement['t_delay_l2h'][0] == pytest.approx(rc_delay, rel=0.02)
+    assert measurement['t_delay_h2l'][0] == pytest.approx(rc_delay, rel=0.02)
+    assert math.isnan(measurement['t_fail'][0])
+
+def test_run_twice(ngspice_no_variables):
+    ngspice_no_variables.run()
+    netlist = list(ngspice_no_variables._netlist)
+    ngspice_no_variables.run()
+
+    assert ngspice_no_variables._netlist == netlist
+
+def test_set_unknown_variable(ngspice_basic):
+    with pytest.raises(ValueError, match="'v_vddd'.*c_load"):
+        ngspice_basic.set_variable('v_vddd', 1.5)
 
 def test_run_single_variables(ngspice, get_file_path):
     path_output = get_file_path / "outputs" / "output_single_variables"
@@ -464,3 +472,9 @@ def test_ac_nom():
     ngspice.measure.explicit('meas ac freq_unity WHEN vdb(v_out)=0 CROSS=1')
 
     ngspice.run()
+
+    measurement = ngspice.get_measurements()[0]
+
+    corner = 1 / (2 * math.pi * 1e6 * 1e-12)
+    assert measurement['gain_dc'][0] == pytest.approx(100, rel=1e-3)
+    assert measurement['freq_unity'][0] == pytest.approx(10e4 * corner, rel=1e-3)
