@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning].
 - Misspelled options raise a `TypeError` instead of being ignored
 - `run` raises an error when a measurement needs an analysis that was not added
 - Incomplete measurements and signals that are not text raise a clear error when added
+- `run` checks the settings before it starts: analysis, signals, variables, Monte Carlo runs and library files
+- `add_spiceinit` raises an error when the file does not exist
 
 ## [0.4.0] - 2027-01-01
 

@@ -219,3 +219,45 @@ def test_signal_list_with_other_types_raises(tmp_path):
 def test_incomplete_measurement_raises(tmp_path, statement):
     with pytest.raises(ValueError, match="incomplete measurement"):
         simulation(tmp_path, DIVIDER).measure.explicit(statement)
+
+
+def without_analysis(ngspice):
+    ngspice._analysis.clear()
+
+
+def without_signal(ngspice):
+    ngspice._plots.clear()
+
+
+@pytest.mark.parametrize(
+    "change, options, error, reason",
+    [
+        (without_analysis, {}, ValueError, "no analysis"),
+        (without_signal, {}, ValueError, "no signal or measurement"),
+        (lambda n: n.set_variable("r", ""), {}, ValueError, "no value set for r"),
+        (lambda n: n.set_variable("r", [1, ""]), {}, ValueError, "no value set for r"),
+        (lambda n: None, {"mc": True, "mc_runs": 0}, ValueError, "at least 1"),
+        (
+            lambda n: n.add_library("/nowhere/a.lib", "tt"),
+            {},
+            FileNotFoundError,
+            "/nowhere/a.lib",
+        ),
+    ],
+)
+def test_wrong_setup_keeps_earlier_results(tmp_path, change, options, error, reason):
+    ngspice = simulation(tmp_path, DIVIDER)
+    ngspice.set_variable("r", 1000)
+    ngspice.add_op()
+    ngspice.run()
+    change(ngspice)
+
+    with pytest.raises(error, match=reason):
+        ngspice.run(**options)
+
+    assert (tmp_path / "sim" / "output.raw").exists()
+
+
+def test_missing_spiceinit_raises(tmp_path):
+    with pytest.raises(FileNotFoundError, match="nowhere"):
+        simulation(tmp_path, DIVIDER).add_spiceinit(tmp_path / "nowhere")

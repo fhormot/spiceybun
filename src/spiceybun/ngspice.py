@@ -622,7 +622,13 @@ class Ngspice:
 
         Returns:
                 str | Path: The path as given.
+
+        Raises:
+                FileNotFoundError: If the file does not exist.
         """
+        if spiceinit_path != "" and not Path(spiceinit_path).is_file():
+            raise FileNotFoundError(f"Spiceybun: File not found: {spiceinit_path}")
+
         self._spiceinit = spiceinit_path
 
         return self._spiceinit
@@ -672,10 +678,34 @@ class Ngspice:
         """
         self._output_path = output_path
 
-    def _check(self) -> None:
+    def _check(self, mc: bool, mc_runs: int) -> None:
         """
         Check the settings before anything is written or simulated.
         """
+        if not self._analysis:
+            raise ValueError("Spiceybun: no analysis added.")
+
+        if not (self._plots or self._plot_all or self.measure.get_measurements()):
+            raise ValueError("Spiceybun: no signal or measurement to save.")
+
+        empty = [
+            variable.get_name()
+            for variable in self._variables
+            if any(split.get_value() == "" for split in variable.get_split())
+        ]
+
+        if empty:
+            raise ValueError(f"Spiceybun: no value set for {', '.join(empty)}.")
+
+        if mc and mc_runs < 1:
+            raise ValueError(f"Spiceybun: mc_runs must be at least 1, not {mc_runs}.")
+
+        for library in self._libraries:
+            path = Path(library.get_name())
+
+            if path.is_absolute() and not path.is_file():
+                raise FileNotFoundError(f"Spiceybun: Library not found: {path}")
+
         kinds = [statement.split()[0] for statement in self._analysis]
 
         for measurement in self.measure.get_measurements():
@@ -697,10 +727,11 @@ class Ngspice:
                 dict: stdout, stderr, returncode, result_path, measurement_path and conditions. With more than one combination, each is a list with one value per run.
 
         Raises:
-                ValueError: If a measurement needs an analysis that was not added.
+                ValueError: If there is no analysis, nothing to save, a variable without a value, no Monte Carlo run, or a measurement needs an analysis that was not added.
+                FileNotFoundError: If a library given with its full path does not exist.
                 RuntimeError: If ngspice fails or writes no results.
         """
-        self._check()
+        self._check(mc, mc_runs)
 
         options = {"mc": mc, "mc_runs": mc_runs, "seed": seed}
         combinations = list(
