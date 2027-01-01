@@ -12,7 +12,9 @@ NETLISTS = TESTS / "netlists"
 
 
 def test_schematic_to_measurement(tmp_path):
-    netlist = Xschem(TESTS / "xschem" / "xschem_tb_gain_ac.sch").netlist(path=tmp_path)["path"]
+    netlist = Xschem(TESTS / "xschem" / "xschem_tb_gain_ac.sch").netlist(path=tmp_path)[
+        "path"
+    ]
 
     ngspice = Ngspice(netlist)
     ngspice.set_output_path(tmp_path / "sim")
@@ -80,8 +82,18 @@ def test_report_compares_measurements_with_limits(tmp_path):
     report = ngspice.get_report()
 
     status = report.pivot(index="v_vdd", columns="measurement", values="status")
-    assert status.loc["1.2"].to_dict() == {"v_max": "fail", "v_peak": "pass", "v_low": "no limit", "never": "fail"}
-    assert status.loc["1.5"].to_dict() == {"v_max": "pass", "v_peak": "fail", "v_low": "no limit", "never": "fail"}
+    assert status.loc["1.2"].to_dict() == {
+        "v_max": "fail",
+        "v_peak": "pass",
+        "v_low": "no limit",
+        "never": "fail",
+    }
+    assert status.loc["1.5"].to_dict() == {
+        "v_max": "pass",
+        "v_peak": "fail",
+        "v_low": "no limit",
+        "never": "fail",
+    }
 
     Path(ngspice.get_sim_output()["measurement_path"][0]).unlink()
     with pytest.raises(RuntimeError, match="1 of 2 runs"):
@@ -186,7 +198,9 @@ def test_run_does_not_wait_for_input(tmp_path):
             process.stdin.close()
 
 
-@pytest.mark.parametrize("analysis", [("add_dc", "V1", 0, 1, 0.1), ("add_op",)], ids=["dc", "op"])
+@pytest.mark.parametrize(
+    "analysis", [("add_dc", "V1", 0, 1, 0.1), ("add_op",)], ids=["dc", "op"]
+)
 def test_aborted_dc_and_op_raise(tmp_path, analysis):
     ngspice = simulation(tmp_path, ABORTS["at the start"])
     ngspice._analysis = []
@@ -197,7 +211,11 @@ def test_aborted_dc_and_op_raise(tmp_path, analysis):
         ngspice.run()
 
 
-@pytest.mark.parametrize("line, reason", [("D1 out 0 nomodel\n", "nomodel"), (".include nofile.inc\n", "nofile.inc")], ids=["model", "include"])
+@pytest.mark.parametrize(
+    "line, reason",
+    [("D1 out 0 nomodel\n", "nomodel"), (".include nofile.inc\n", "nofile.inc")],
+    ids=["model", "include"],
+)
 def test_missing_file_or_model_gives_reason(tmp_path, line, reason):
     with pytest.raises(RuntimeError, match=f"(?s)Spiceybun.*{reason}"):
         simulation(tmp_path, line).run()

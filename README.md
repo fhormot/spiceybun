@@ -13,10 +13,9 @@ simulator.set_output_path(path_output)
 
 simulator.add_transient(500e-9, t_step=10e-12)
 
-simulator.save_signal('V(v_out)')
+simulator.save_signal("V(v_out)")
 
 output = simulator.run()
-
 ```
 
 ## Limits
@@ -25,8 +24,8 @@ Give a measurement a `minimum`, a `maximum` or both. `get_report` compares every
 
 ```Python
 simulator.measure.explicit(
-    'meas tran t_rise TRIG v(v_in) VAL=0.75 RISE=1 TARG v(v_out) VAL=0.75 RISE=1',
-    maximum=500e-12
+    "meas tran t_rise TRIG v(v_in) VAL=0.75 RISE=1 TARG v(v_out) VAL=0.75 RISE=1",
+    maximum=500e-12,
 )
 
 simulator.run()

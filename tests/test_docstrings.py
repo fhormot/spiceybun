@@ -24,8 +24,14 @@ def test_docstring_arguments_match_signature(method):
     docstring = inspect.getdoc(method)
     assert docstring or not named, "no docstring"
 
-    section = re.search(r"^Args:\n((?:[ \t]+.*\n?|\n)*)", docstring or "", re.M)
-    documented = set(re.findall(r"^[ \t]+\**(\w+)(?: \(|:)", section[1], re.M)) if section else set()
+    section = re.search(r"^Args:\n((?:[ \t]+.*\n?|\n)*)", docstring or "", re.MULTILINE)
+    documented = (
+        set(re.findall(r"^[ \t]+\**(\w+)(?: \(|:)", section[1], re.MULTILINE))
+        if section
+        else set()
+    )
 
     assert named <= documented, "argument missing from the docstring"
-    assert takes_kwargs or documented <= named, "docstring names an argument that does not exist"
+    assert takes_kwargs or documented <= named, (
+        "docstring names an argument that does not exist"
+    )
