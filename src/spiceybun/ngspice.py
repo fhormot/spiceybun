@@ -638,12 +638,14 @@ class Ngspice:
                 list: All signals to save, including those added earlier.
 
         Raises:
-                TypeError: If the signal is not a string or a list.
+                TypeError: If the signal is not a string or a list of strings.
         """
-        if not isinstance(signal, (str, list)):
+        signals = signal if isinstance(signal, list) else [signal]
+
+        if not all(isinstance(item, str) for item in signals):
             raise TypeError("Spiceybun: Signal must be a string or a list of strings.")
 
-        self._plots.extend([signal] if isinstance(signal, str) else signal)
+        self._plots.extend(signals)
 
         return self._plots
 

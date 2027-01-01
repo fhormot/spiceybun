@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning].
 - The first Monte Carlo run now follows the seed, so results for a given seed shift by one run
 - Misspelled options raise a `TypeError` instead of being ignored
 - `run` raises an error when a measurement needs an analysis that was not added
+- Incomplete measurements and signals that are not text raise a clear error when added
 
 ## [0.4.0] - 2027-01-01
 

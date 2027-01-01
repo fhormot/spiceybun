@@ -208,3 +208,14 @@ def test_measurement_without_its_analysis_raises(tmp_path):
         ngspice.run()
 
     assert not (tmp_path / "sim").exists()
+
+
+def test_signal_list_with_other_types_raises(tmp_path):
+    with pytest.raises(TypeError, match="Signal must be"):
+        simulation(tmp_path, DIVIDER).save_signal(["V(in)", 1])
+
+
+@pytest.mark.parametrize("statement", ["", "meas tran", "meas tran v"])
+def test_incomplete_measurement_raises(tmp_path, statement):
+    with pytest.raises(ValueError, match="incomplete measurement"):
+        simulation(tmp_path, DIVIDER).measure.explicit(statement)
