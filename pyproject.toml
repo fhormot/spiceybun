@@ -29,3 +29,6 @@ dev = [
 Homepage = "https://github.com/fhormot/spiceybun"
 Issues = "https://github.com/fhormot/spiceybun/issues"
 
+
+[tool.pyright]
+include = ["src"]
