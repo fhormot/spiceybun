@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning].
 - `run` checks the settings before it starts: analysis, signals, variables, Monte Carlo runs and library files
 - `add_spiceinit` raises an error when the file does not exist
 - A temperature, `mc_runs` or `seed` that is not a valid number raises a `ValueError`
+- `add_ac` raises a `ValueError` on fewer than one point or a stop frequency below the start
 
 ## [0.4.0] - 2027-01-01
 

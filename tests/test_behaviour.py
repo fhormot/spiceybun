@@ -276,3 +276,21 @@ def test_temperature_that_is_not_a_number_raises(tmp_path, temperature):
 @pytest.mark.parametrize("temperature", [27, -40.5, "80", ["-40", 125]])
 def test_temperature_as_number_or_text_is_accepted(tmp_path, temperature):
     simulation(tmp_path, DIVIDER).set_temperature(temperature)
+
+
+@pytest.mark.parametrize("n", [0, -1, 2.5])
+def test_ac_points_below_one_or_broken_raise(tmp_path, n):
+    with pytest.raises(ValueError, match="n must be a whole number"):
+        simulation(tmp_path, FILTER).add_ac(1, 1e6, n)
+
+
+@pytest.mark.parametrize(
+    "f_start, f_stop", [(1e6, 1), (-1, 1e6), (1, float("nan")), (1, float("inf"))]
+)
+def test_ac_wrong_frequency_range_raises(tmp_path, f_start, f_stop):
+    with pytest.raises(ValueError, match="f_start"):
+        simulation(tmp_path, FILTER).add_ac(f_start, f_stop, 5)
+
+
+def test_ac_single_frequency_is_accepted(tmp_path):
+    assert simulation(tmp_path, FILTER).add_ac("1e3", 1e3, "1", type="lin")

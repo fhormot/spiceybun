@@ -594,7 +594,20 @@ class Ngspice:
 
         Returns:
                 str: The analysis statement.
+
+        Raises:
+                ValueError: If `n` is not a whole number of at least 1, or the frequencies are negative, infinite or in the wrong order.
         """
+        if float(n) < 1 or not float(n).is_integer():
+            raise ValueError(
+                f"Spiceybun: n must be a whole number of at least 1, not {n!r}."
+            )
+
+        if not 0 <= float(f_start) <= float(f_stop) < float("inf"):
+            raise ValueError(
+                f"Spiceybun: f_start ({f_start}) must be at least 0 and not above f_stop ({f_stop})."
+            )
+
         return self._set_analysis(
             f"ac {type} {int(n)} {float(f_start)} {float(f_stop)}"
         )
