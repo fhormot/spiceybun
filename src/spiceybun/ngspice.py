@@ -3,6 +3,7 @@ import shlex
 import subprocess
 import warnings
 from itertools import product
+from math import isfinite
 from pathlib import Path
 
 import pandas as pd
@@ -156,6 +157,7 @@ class Ngspice:
                 [
                     "\n\t* Monte Carlo analysis",
                     f"\tsetseed {kwargs.get('seed', 1)}",
+                    "\treset",
                     f"\tlet mc_runs={kwargs.get('mc_runs', 350)}",
                     "\tlet mc_index=0",
                     "\n\twhile mc_index < mc_runs",
@@ -516,8 +518,21 @@ class Ngspice:
                 dict: The name and value of the temperature variable.
 
         Raises:
-                ValueError: If the list is empty.
+                ValueError: If the list is empty, or a temperature is not a number.
         """
+        values = temperature if isinstance(temperature, list) else [temperature]
+
+        for value in values:
+            try:
+                valid = isfinite(float(value))
+            except (TypeError, ValueError):
+                valid = False
+
+            if not valid:
+                raise ValueError(
+                    f"Spiceybun: temperature must be a number, not {value!r}."
+                )
+
         return self._set_or_add(
             self._variables, "temperature", "temperature", temperature
         )
@@ -538,7 +553,14 @@ class Ngspice:
         """
         return self._set_or_add(self._libraries, library_path, "library", section)
 
-    def add_transient(self, t_stop: float | str, **kwargs) -> str:
+    def add_transient(
+        self,
+        t_stop: float | str,
+        *,
+        t_step: float | str | None = None,
+        t_start: float | str = 0,
+        t_max: float | str | None = None,
+    ) -> str:
         """
         Add a transient analysis, replacing an earlier one.
 
@@ -552,14 +574,14 @@ class Ngspice:
                 str: The analysis statement.
         """
         t_stop = float(t_stop)
-        t_start = float(kwargs.get("t_start", 0))
-        t_step = float(kwargs.get("t_step", (t_stop - t_start) / 50))
-        t_max = float(kwargs.get("t_max", t_step * 10))
+        t_start = float(t_start)
+        t_step = (t_stop - t_start) / 50 if t_step is None else float(t_step)
+        t_max = t_step * 10 if t_max is None else float(t_max)
 
         return self._set_analysis(f"tran {t_step} {t_stop} {t_start} {t_max}")
 
     def add_ac(
-        self, f_start: float | str, f_stop: float | str, n: int, **kwargs
+        self, f_start: float | str, f_stop: float | str, n: int, *, type: str = "dec"
     ) -> str:
         """
         Add an AC analysis, replacing an earlier one.
@@ -572,9 +594,22 @@ class Ngspice:
 
         Returns:
                 str: The analysis statement.
+
+        Raises:
+                ValueError: If `n` is not a whole number of at least 1, or the frequencies are negative, infinite or in the wrong order.
         """
+        if float(n) < 1 or not float(n).is_integer():
+            raise ValueError(
+                f"Spiceybun: n must be a whole number of at least 1, not {n!r}."
+            )
+
+        if not 0 <= float(f_start) <= float(f_stop) < float("inf"):
+            raise ValueError(
+                f"Spiceybun: f_start ({f_start}) must be at least 0 and not above f_stop ({f_stop})."
+            )
+
         return self._set_analysis(
-            f"ac {kwargs.get('type', 'dec')} {int(n)} {float(f_start)} {float(f_stop)}"
+            f"ac {type} {int(n)} {float(f_start)} {float(f_stop)}"
         )
 
     def add_op(self) -> str:
@@ -614,7 +649,13 @@ class Ngspice:
 
         Returns:
                 str | Path: The path as given.
+
+        Raises:
+                FileNotFoundError: If the file does not exist.
         """
+        if spiceinit_path != "" and not Path(spiceinit_path).is_file():
+            raise FileNotFoundError(f"Spiceybun: File not found: {spiceinit_path}")
+
         self._spiceinit = spiceinit_path
 
         return self._spiceinit
@@ -630,12 +671,14 @@ class Ngspice:
                 list: All signals to save, including those added earlier.
 
         Raises:
-                TypeError: If the signal is not a string or a list.
+                TypeError: If the signal is not a string or a list of strings.
         """
-        if not isinstance(signal, (str, list)):
+        signals = signal if isinstance(signal, list) else [signal]
+
+        if not all(isinstance(item, str) for item in signals):
             raise TypeError("Spiceybun: Signal must be a string or a list of strings.")
 
-        self._plots.extend([signal] if isinstance(signal, str) else signal)
+        self._plots.extend(signals)
 
         return self._plots
 
@@ -662,7 +705,46 @@ class Ngspice:
         """
         self._output_path = output_path
 
-    def run(self, **kwargs) -> dict:
+    def _check(self, mc_runs: int, seed: int) -> None:
+        """
+        Check the settings before anything is written or simulated.
+        """
+        if not self._analysis:
+            raise ValueError("Spiceybun: no analysis added.")
+
+        if not (self._plots or self._plot_all or self.measure.get_measurements()):
+            raise ValueError("Spiceybun: no signal or measurement to save.")
+
+        empty = [
+            variable.get_name()
+            for variable in self._variables
+            if any(split.get_value() == "" for split in variable.get_split())
+        ]
+
+        if empty:
+            raise ValueError(f"Spiceybun: no value set for {', '.join(empty)}.")
+
+        for name, value in {"mc_runs": mc_runs, "seed": seed}.items():
+            if not isinstance(value, int) or value < 1:
+                raise ValueError(
+                    f"Spiceybun: {name} must be a whole number of at least 1, not {value!r}."
+                )
+
+        for library in self._libraries:
+            path = Path(library.get_name())
+
+            if path.is_absolute() and not path.is_file():
+                raise FileNotFoundError(f"Spiceybun: Library not found: {path}")
+
+        kinds = [statement.split()[0] for statement in self._analysis]
+
+        for measurement in self.measure.get_measurements():
+            if measurement["analysis"].lower() not in kinds:
+                raise ValueError(
+                    f"Spiceybun: measurement {measurement['name']} needs a {measurement['analysis']} analysis, which was not added."
+                )
+
+    def run(self, *, mc: bool = False, mc_runs: int = 350, seed: int = 1) -> dict:
         """
         Run the simulation, once per combination of the values given as lists.
 
@@ -673,7 +755,15 @@ class Ngspice:
 
         Returns:
                 dict: stdout, stderr, returncode, result_path, measurement_path and conditions. With more than one combination, each is a list with one value per run.
+
+        Raises:
+                ValueError: If there is no analysis, nothing to save, a variable without a value, `mc_runs` or `seed` is not a whole number of at least 1, or a measurement needs an analysis that was not added.
+                FileNotFoundError: If a library given with its full path does not exist.
+                RuntimeError: If ngspice fails or writes no results.
         """
+        self._check(mc_runs, seed)
+
+        options = {"mc": mc, "mc_runs": mc_runs, "seed": seed}
         combinations = list(
             product(
                 *(
@@ -684,8 +774,8 @@ class Ngspice:
         )
 
         if len(combinations) == 1:
-            self._results = self._run_single_run(variables=combinations[0], **kwargs)
+            self._results = self._run_single_run(variables=combinations[0], **options)
         else:
-            self._results = self._run_sweep(combinations, **kwargs)
+            self._results = self._run_sweep(combinations, **options)
 
         return self.get_sim_output()

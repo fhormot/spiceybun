@@ -39,6 +39,7 @@ def test_unknown_corner_gives_reason(tmp_path, monkeypatch):
     ngspice = Ngspice(NETLISTS / "input_flat_ac.spice")
     ngspice.set_output_path(tmp_path / "sim")
     ngspice.add_ac(1, 1e12, 101)
+    ngspice.save_signal("V(v_out)")
     ngspice.add_library(str(library), section="nosuch")
 
     with pytest.raises(RuntimeError, match="(?s)nosuch.*nosuch"):

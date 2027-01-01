@@ -40,9 +40,15 @@ class Measure_ngspice:
                 str: The measurement statement.
 
         Raises:
-                ValueError: If a limit is not a number, the minimum is above the maximum, or the name is already used.
+                ValueError: If the statement is incomplete, a limit is not a number, the minimum is above the maximum, or the name is already used.
         """
         arguments = measure.split()
+
+        if len(arguments) < 4:
+            raise ValueError(
+                f"Spiceybun: incomplete measurement '{measure}', expected 'meas <analysis> <name> <what to measure>'."
+            )
+
         minimum, maximum = (
             None if limit is None else float(limit) for limit in (minimum, maximum)
         )

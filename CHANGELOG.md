@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning].
 - A simulation never waits for typed input
 - `run` raises an error with the reason when an analysis is aborted or no results are written
 - Results of an earlier run are deleted before a new run
+- The first Monte Carlo run now follows the seed, so results for a given seed shift by one run
+- Misspelled options raise a `TypeError` instead of being ignored
+- `run` raises an error when a measurement needs an analysis that was not added
+- Incomplete measurements and signals that are not text raise a clear error when added
+- `run` checks the settings before it starts: analysis, signals, variables, Monte Carlo runs and library files
+- `add_spiceinit` raises an error when the file does not exist
+- A temperature, `mc_runs` or `seed` that is not a valid number raises a `ValueError`
+- `add_ac` raises a `ValueError` on fewer than one point or a stop frequency below the start
 
 ## [0.4.0] - 2027-01-01
 

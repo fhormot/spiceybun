@@ -12,7 +12,9 @@ class Xschem:
         """
         self.path = path
 
-    def netlist(self, **kwargs) -> dict:
+    def netlist(
+        self, *, path: str | Path | None = None, name: str | None = None
+    ) -> dict:
         """
         Generate the netlist for the Xschem schematic.
 
@@ -29,8 +31,8 @@ class Xschem:
         """
 
         input_path = self.path
-        output_path = kwargs.get("path", Path(input_path).parent)
-        name = kwargs.get("name", Path(input_path).with_suffix(".spice").name)
+        output_path = Path(input_path).parent if path is None else path
+        name = Path(input_path).with_suffix(".spice").name if name is None else name
 
         if not Path(input_path).is_file():
             raise FileNotFoundError(f"Spiceybun: Schematic not found: {input_path}")
