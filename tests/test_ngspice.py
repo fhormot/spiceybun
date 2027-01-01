@@ -455,6 +455,7 @@ def test_run_temperature_sweep(ngspice_no_variables_lib, get_file_path):
     path_output = get_file_path / "outputs" / "output_subckt_lib_no_variables_process"
 
     ngspice_no_variables_lib.set_output_path(path_output)
+    ngspice_no_variables_lib.add_library("cornerMOSlv.lib", section="mos_tt")
     ngspice_no_variables_lib.set_temperature(["27", "80"])
 
     output = ngspice_no_variables_lib.run()
