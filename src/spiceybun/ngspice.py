@@ -68,7 +68,7 @@ class Ngspice:
                 """
                 Add an include statement to the netlist and return it.
                 """
-                statement = f'.include {path}'
+                statement = f'.include "{path}"'
                 self._netlist.append(statement)
 
                 return statement
@@ -177,9 +177,9 @@ class Ngspice:
                 statements = ['\n\t\tset wr_vecnames', '\t\tset wr_singlescale']
 
                 if self._plot_all:
-                        statements.extend(['\t\tsave all', f'\t\twrdata {path} all'])
+                        statements.extend(['\t\tsave all', f"\t\twrdata '{path}' all"])
                 else:
-                        statements.append(f'\t\twrdata {path} {" ".join(self._plots)}')
+                        statements.append(f"\t\twrdata '{path}' {' '.join(self._plots)}")
 
                 return statements
 
@@ -195,7 +195,7 @@ class Ngspice:
                 path = self._run_folder(**kwargs) / 'results' / 'measurements.raw'
                 names = ' '.join(measure['name'] for measure in measurements)
 
-                return ['\t*Prepare measurement output file with a header', f'\techo "{names}" > {path}']
+                return ['\t*Prepare measurement output file with a header', f'\techo "{names}" > "{path}"']
 
         def _netlist_define_measurement_write(self, **kwargs) -> list:
                 """
@@ -209,7 +209,7 @@ class Ngspice:
                         path = self._run_folder(**kwargs) / 'results' / 'measurements.raw'
                         values = ' '.join(f'$&{measure["name"]}' for measure in measurements)
                         statements.append('\n\t\t* Measurement output in separate files')
-                        statements.append(f'\t\techo "{values}" >> {path}')
+                        statements.append(f'\t\techo "{values}" >> "{path}"')
 
                 return statements
 

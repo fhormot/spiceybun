@@ -40,6 +40,12 @@ def test_explicit_limits(measure_ngspice):
         with pytest.raises(ValueError):
                 measure_ngspice.explicit(measure, maximum="500 ps")
 
+def test_explicit_repeated_name(measure_ngspice):
+        measure_ngspice.explicit('meas tran v_peak MAX V(v_out)')
+
+        with pytest.raises(ValueError, match="V_PEAK already exists"):
+                measure_ngspice.explicit('meas tran V_PEAK MIN V(v_out)')
+
 def test_process_measure(measure_ngspice, get_file_path):
         path = get_file_path / "rawfiles" / "meas_single_2_columns.raw"
 

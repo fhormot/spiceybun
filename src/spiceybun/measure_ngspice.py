@@ -20,13 +20,16 @@ class Measure_ngspice():
                         str: The measurement statement.
 
                 Raises:
-                        ValueError: If a limit is not a number, or the minimum is above the maximum.
+                        ValueError: If a limit is not a number, the minimum is above the maximum, or the name is already used.
                 """
                 arguments = measure.split()
                 minimum, maximum = (None if limit is None else float(limit) for limit in (minimum, maximum))
 
                 if minimum is not None and maximum is not None and minimum > maximum:
                         raise ValueError(f"Spiceybun: minimum {minimum} is above maximum {maximum} for {arguments[2]}.")
+
+                if arguments[2].lower() in (known['name'].lower() for known in self._measure):
+                        raise ValueError(f"Spiceybun: measurement {arguments[2]} already exists.")
 
                 self._measure.append({
                         "name": arguments[2],

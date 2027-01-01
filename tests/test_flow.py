@@ -84,3 +84,35 @@ def test_report_compares_measurements_with_limits(tmp_path):
     Path(ngspice.get_sim_output()["measurement_path"][0]).unlink()
     with pytest.raises(RuntimeError, match="1 of 2 runs"):
         ngspice.get_report()
+
+
+def test_empty_list_names_the_variable():
+    ngspice = Ngspice(NETLISTS / "input_flat_variables.spice")
+
+    with pytest.raises(ValueError, match="no values given for v_vdd"):
+        ngspice.set_variable("v_vdd", [])
+
+    with pytest.raises(ValueError, match="no values given for temperature"):
+        ngspice.set_temperature([])
+
+
+@pytest.mark.parametrize("save_all", [False, True])
+@pytest.mark.parametrize("mc", [False, True])
+def test_paths_with_spaces(tmp_path, mc, save_all):
+    netlist = tmp_path / "my netlist.spice"
+    netlist.write_text((NETLISTS / "input_flat_variables.spice").read_text())
+
+    ngspice = Ngspice(netlist)
+    ngspice.set_output_path(tmp_path / "My Sim")
+    ngspice.add_transient(500e-9, t_step=1e-9)
+    ngspice.save_signal_all(save_all)
+    ngspice.save_signal(["V(v_in)"])
+    ngspice.measure.explicit("meas tran v_max MAX V(v_in)", maximum=2)
+    ngspice.set_variable("v_vdd", "1.2")
+    ngspice.set_variable("t_edge", "500e-12")
+    ngspice.set_variable("c_load", "1e-15")
+    ngspice.run(mc=mc, mc_runs=2)
+
+    assert (ngspice.get_report()["status"] == "pass").all()
+    assert len(ngspice.get_measurements()[0]) == (2 if mc else 1)
+    assert list((tmp_path / "My Sim").rglob("output.raw*"))

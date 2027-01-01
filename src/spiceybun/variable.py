@@ -32,6 +32,9 @@ class Variable:
                 return f'.param {self._name}={self._value}'
         
         def set_value(self, value: int | float | str | list) -> None:
+                if isinstance(value, list) and not value:
+                        raise ValueError(f"Spiceybun: no values given for {self._name}.")
+
                 self._value = value
 
         def get_split(self) -> list:

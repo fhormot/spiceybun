@@ -14,35 +14,16 @@ def get_file_path():
     return test_dir
 
 @pytest.fixture
-def set_env_var():
-    original_pdk = os.environ.get("PDK")
-    original_pdk_root = os.environ.get("PDK_ROOT")
-    original_spiceinit = os.environ.get("SPICEINIT")    
-
-    top_dir = Path(__file__).parent.parent
-    path_pdk = top_dir / "ng-libs"
+def set_env_var(monkeypatch):
+    path_pdk = Path(os.environ.get("PDK_ROOT", "")).resolve()
     path_spiceinit = path_pdk / "ihp-sg13g2" / "libs.tech" / "ngspice" / ".spiceinit"
-    os.environ["PDK"] = "ihp-sg13g2"
-    os.environ["PDK_ROOT"] = str(path_pdk)
-    os.environ["SPICEINIT"] = str(path_spiceinit)
 
-    yield
+    if not path_spiceinit.is_file():
+        pytest.skip("needs the IHP SG13G2 models: set PDK_ROOT to the folder that holds ihp-sg13g2")
 
-    # Restore the original value
-    if original_pdk is None:
-        os.environ.pop("PDK", None)
-    else:
-        os.environ["PDK"] = original_pdk
-
-    if original_pdk_root is None:
-        os.environ.pop("PDK_ROOT", None)
-    else:
-        os.environ["PDK_ROOT"] = original_pdk_root
-
-    if original_spiceinit is None:
-        os.environ.pop("SPICEINIT", None)
-    else:
-        os.environ["SPICEINIT"] = original_spiceinit
+    monkeypatch.setenv("PDK", "ihp-sg13g2")
+    monkeypatch.setenv("PDK_ROOT", str(path_pdk))
+    monkeypatch.setenv("SPICEINIT", str(path_spiceinit))
 
 @pytest.fixture
 def ngspice_basic():
@@ -171,7 +152,7 @@ def test_netlist_doesnt_exist():
 
 def test_include(ngspice_basic):
     path = 'foo.sp'
-    expected_include = f'.include {path}'
+    expected_include = f'.include "{path}"'
 
     assert ngspice_basic._include(path) == expected_include
     assert ngspice_basic._netlist[-1] == expected_include
