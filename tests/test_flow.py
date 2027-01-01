@@ -56,3 +56,31 @@ def test_results_carry_their_conditions(tmp_path):
     expected = [{**fixed, "temperature": "27"}, {**fixed, "temperature": "80"}]
     assert output["conditions"] == expected
     assert [m.attrs for m in ngspice.get_measurements()] == expected
+
+
+@pytest.mark.filterwarnings("ignore:Spiceybun. never has no value")
+def test_report_compares_measurements_with_limits(tmp_path):
+    ngspice = Ngspice(NETLISTS / "input_flat_variables.spice")
+    ngspice.set_output_path(tmp_path / "sim")
+    ngspice.add_transient(500e-9, t_step=1e-9)
+    ngspice.measure.explicit("meas tran v_max MAX V(v_in)", minimum=1.4, maximum=1.6)
+    ngspice.measure.explicit("meas tran v_peak MAX V(v_in)", maximum=1.4)
+    ngspice.measure.explicit("meas tran v_low MIN V(v_in)")
+    ngspice.measure.explicit("meas tran never WHEN V(v_in)=1000 CROSS=1", maximum=1)
+    ngspice.set_variable("v_vdd", ["1.2", "1.5"])
+    ngspice.set_variable("t_edge", "500e-12")
+    ngspice.set_variable("c_load", "1e-15")
+
+    with pytest.raises(RuntimeError, match="0 of 0 runs"):
+        ngspice.get_report()
+
+    ngspice.run()
+    report = ngspice.get_report()
+
+    status = report.pivot(index="v_vdd", columns="measurement", values="status")
+    assert status.loc["1.2"].to_dict() == {"v_max": "fail", "v_peak": "pass", "v_low": "no limit", "never": "fail"}
+    assert status.loc["1.5"].to_dict() == {"v_max": "pass", "v_peak": "fail", "v_low": "no limit", "never": "fail"}
+
+    Path(ngspice.get_sim_output()["measurement_path"][0]).unlink()
+    with pytest.raises(RuntimeError, match="1 of 2 runs"):
+        ngspice.get_report()

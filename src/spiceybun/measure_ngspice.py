@@ -12,17 +12,32 @@ class Measure_ngspice():
         def get_results(self) -> object:
                 return self._results
         
-        def explicit(self, measure) -> str:
+        def explicit(self, measure: str, minimum: float | None = None, maximum: float | None = None) -> str:
+                """
+                Add a SPICE measurement, with the limits its value must stay within.
+
+                Returns:
+                        str: The measurement statement.
+
+                Raises:
+                        ValueError: If a limit is not a number, or the minimum is above the maximum.
+                """
                 arguments = measure.split()
+                minimum, maximum = (None if limit is None else float(limit) for limit in (minimum, maximum))
+
+                if minimum is not None and maximum is not None and minimum > maximum:
+                        raise ValueError(f"Spiceybun: minimum {minimum} is above maximum {maximum} for {arguments[2]}.")
 
                 self._measure.append({
                         "name": arguments[2],
                         "analysis": arguments[1],
-                        "measure": measure
+                        "measure": measure,
+                        "minimum": minimum,
+                        "maximum": maximum
                         })
-                
+
                 return measure
-        
+
         def process_measure(self, path) -> object:
                 self._results = pd.read_csv(path, delimiter=' ', header=0)
 

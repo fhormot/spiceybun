@@ -5,6 +5,8 @@ import warnings
 from itertools import product
 from pathlib import Path
 
+import pandas as pd
+
 from spiceybun.measure_ngspice import Measure_ngspice
 from spiceybun.variable import Variable
 
@@ -350,6 +352,51 @@ class Ngspice:
                                         warnings.warn(f"Spiceybun: {name} has no value in {failed} of {len(measurement)} runs at {condition}.", stacklevel=2)
 
                 return results
+
+        def get_report(self) -> pd.DataFrame:
+                """
+                Compare the measurements of the last run with their limits.
+
+                Returns:
+                        pd.DataFrame: One row per measurement and set of conditions, with the lowest and highest value, the limits and a status: `pass`, `fail` or `no limit`. A measurement with a missing value is a `fail`.
+
+                Raises:
+                        RuntimeError: If a run has no measurement results.
+                """
+                conditions = self.get_sim_output().get('conditions', [])
+                expected = len(conditions) if isinstance(conditions, list) else 1
+                measurements = self.get_measurements()
+
+                if not measurements or len(measurements) != expected:
+                        raise RuntimeError(f"Spiceybun: {len(measurements)} of {expected} runs have measurement results.")
+
+                rows = []
+
+                for results in measurements:
+                        for measure in self.measure.get_measurements():
+                                values = results[measure['name']]
+                                lowest, highest = values.min(), values.max()
+                                minimum, maximum = measure['minimum'], measure['maximum']
+
+                                if values.empty or values.isna().any():
+                                        status = 'fail'
+                                elif minimum is None and maximum is None:
+                                        status = 'no limit'
+                                else:
+                                        within = (minimum is None or lowest >= minimum) and (maximum is None or highest <= maximum)
+                                        status = 'pass' if within else 'fail'
+
+                                rows.append({
+                                        **results.attrs,
+                                        'measurement': measure['name'],
+                                        'lowest': lowest,
+                                        'highest': highest,
+                                        'minimum': minimum,
+                                        'maximum': maximum,
+                                        'status': status
+                                })
+
+                return pd.DataFrame(rows)
 
         def set_variable(self, name: str, value: float | str | list) -> dict:
                 """

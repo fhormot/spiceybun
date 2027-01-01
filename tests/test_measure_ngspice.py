@@ -19,11 +19,26 @@ def test_explicit(measure_ngspice):
         expected_measure = {
                 "name": "delay1",
                 "analysis": "tran",
-                "measure": measure
+                "measure": measure,
+                "minimum": None,
+                "maximum": None
         }
 
         assert measure_ngspice.explicit(measure) == measure
         assert measure_ngspice.get_measurements()[-1] == expected_measure
+
+def test_explicit_limits(measure_ngspice):
+        measure = 'meas tran v_max MAX V(v_out)'
+
+        measure_ngspice.explicit(measure, minimum="1.2", maximum=1.5)
+        assert measure_ngspice.get_measurements()[-1]["minimum"] == 1.2
+        assert measure_ngspice.get_measurements()[-1]["maximum"] == 1.5
+
+        with pytest.raises(ValueError, match="above maximum"):
+                measure_ngspice.explicit(measure, minimum=2, maximum=1)
+
+        with pytest.raises(ValueError):
+                measure_ngspice.explicit(measure, maximum="500 ps")
 
 def test_process_measure(measure_ngspice, get_file_path):
         path = get_file_path / "rawfiles" / "meas_single_2_columns.raw"

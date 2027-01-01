@@ -19,6 +19,23 @@ output = simulator.run()
 
 ```
 
+## Limits
+
+Give a measurement a `minimum`, a `maximum` or both. `get_report` compares every run with them.
+
+```Python
+simulator.measure.explicit(
+    'meas tran t_rise TRIG v(v_in) VAL=0.75 RISE=1 TARG v(v_out) VAL=0.75 RISE=1',
+    maximum=500e-12
+)
+
+simulator.run()
+
+report = simulator.get_report()
+```
+
+The report is a DataFrame with one row per measurement and set of conditions. Its `status` is `pass`, `fail` or `no limit`. A measurement without a value is a `fail`.
+
 # Documentation
 TBD
 

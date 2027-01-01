@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning].
 - AC, DC, OP analysis
 - `conditions` in the run output and in the `attrs` of each measurement DataFrame: corner, temperature and variables of the run
 - Warning when a measurement has no value
+- `minimum` and `maximum` limits on `measure.explicit`
+- `get_report`: every measurement of the last run compared with its limits, one row per set of conditions
 
 #### Xschem class
 
