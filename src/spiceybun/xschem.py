@@ -4,14 +4,24 @@ from pathlib import Path
 
 class Xschem:
     def __init__(self, path: str | Path):
+        """
+        Set the schematic to netlist.
+
+        Args:
+            path (str | Path): Path of the schematic file.
+        """
         self.path = path
 
     def netlist(self, **kwargs) -> dict:
         """
         Generate the netlist for the Xschem schematic.
 
+        Args:
+            path (str | Path, optional): Output folder. Defaults to the folder of the schematic.
+            name (str, optional): File name of the netlist. Defaults to the schematic name with `.spice`.
+
         Returns:
-            dict: A dictionary containing the generated netlist and associated information.
+            dict: `stdout` and `stderr` of xschem, and the `path` of the netlist.
 
         Raises:
             FileNotFoundError: If the schematic does not exist.

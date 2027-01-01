@@ -15,6 +15,13 @@ class Ngspice:
         def __init__(self, path_netlist):
                 """
                 Read the netlist at `path_netlist` and find its `{variable}` placeholders.
+
+                Args:
+                        path_netlist (str | Path): Path of the netlist file.
+
+                Raises:
+                        ValueError: If the path is empty.
+                        FileNotFoundError: If the netlist does not exist.
                 """
                 self._netlist = []
                 self._analysis = []
@@ -217,6 +224,13 @@ class Ngspice:
                 """
                 Run one simulation.
 
+                Args:
+                        id (str, optional): Subfolder of this run in a sweep. Defaults to the output folder itself.
+                        variables (list, optional): Variables to use. Defaults to all of them.
+                        mc (bool, optional): Whether to run a Monte Carlo simulation.
+                        mc_runs (int, optional): Number of Monte Carlo runs.
+                        seed (int, optional): Seed of the random draws.
+
                 Returns:
                         dict: stdout, stderr, returncode, result_path, measurement_path and conditions.
 
@@ -274,6 +288,10 @@ class Ngspice:
                 """
                 Run one simulation per combination of variables, each in its own numbered subfolder.
 
+                Args:
+                        sweep_list (list): One list of variables per run.
+                        **kwargs: Passed on to each run.
+
                 Returns:
                         dict: The keys of a single run, each with a list of values, one per run.
                 """
@@ -308,12 +326,18 @@ class Ngspice:
         def get_variables(self) -> list:
                 """
                 Get the name and value of each variable in the netlist.
+
+                Returns:
+                        list: One dictionary per variable, with its `name` and `value`. Includes the temperature once it is set.
                 """
                 return [variable.get_dict() for variable in self._variables]
 
         def get_sim_output(self) -> dict:
                 """
                 Get the output of the last run, as returned by `run`.
+
+                Returns:
+                        dict: The output of the last run. Empty before the first run.
                 """
                 return self._results
 
@@ -402,11 +426,16 @@ class Ngspice:
                 """
                 Set the value of a netlist variable. A list runs one simulation per value.
 
+                Args:
+                        name (str): Name of the variable, as written in the netlist without the braces.
+                        value (float | str | list): Value, or list of values to sweep.
+
                 Returns:
                         dict: The name and value of the variable.
 
                 Raises:
                         ValueError: If the netlist has no variable with this name.
+                        ValueError: If the list is empty.
                 """
                 for variable in self._variables:
                         if variable.get_name() == name:
@@ -420,8 +449,14 @@ class Ngspice:
                 """
                 Set the simulation temperature in °C. A list runs one simulation per value.
 
+                Args:
+                        temperature (float | str | list): Temperature in °C, or list of temperatures to sweep.
+
                 Returns:
                         dict: The name and value of the temperature variable.
+
+                Raises:
+                        ValueError: If the list is empty.
                 """
                 return self._set_or_add(self._variables, 'temperature', 'temperature', temperature)
 
@@ -429,8 +464,15 @@ class Ngspice:
                 """
                 Add a library, or change the section of one already added. A list of sections runs one simulation per section.
 
+                Args:
+                        library_path (str): Path of the library file. ngspice does not accept spaces in it.
+                        section (str | list, optional): Section to use, or list of sections to sweep.
+
                 Returns:
                         dict: The path and section of the library, as name and value.
+
+                Raises:
+                        ValueError: If the list is empty.
                 """
                 return self._set_or_add(self._libraries, library_path, 'library', section)
 
@@ -471,7 +513,10 @@ class Ngspice:
 
         def add_op(self) -> str:
                 """
-                Add an operating point analysis and return its statement.
+                Add an operating point analysis.
+
+                Returns:
+                        str: The analysis statement.
                 """
                 return self._set_analysis('op')
 
@@ -492,7 +537,13 @@ class Ngspice:
 
         def add_spiceinit(self, spiceinit_path) -> str:
                 """
-                Set the .spiceinit file to use, and return its path.
+                Set the .spiceinit file to use. It is copied to the folder of each run.
+
+                Args:
+                        spiceinit_path (str | Path): Path of the .spiceinit file.
+
+                Returns:
+                        str | Path: The path as given.
                 """
                 self._spiceinit = spiceinit_path
 
@@ -500,7 +551,13 @@ class Ngspice:
 
         def save_signal(self, signal: str | list) -> list:
                 """
-                Add one signal or a list of signals to save, and return all saved signals.
+                Add one signal or a list of signals to save.
+
+                Args:
+                        signal (str | list): Signal such as `V(v_out)`, or list of signals.
+
+                Returns:
+                        list: All signals to save, including those added earlier.
 
                 Raises:
                         TypeError: If the signal is not a string or a list.
@@ -514,7 +571,13 @@ class Ngspice:
 
         def save_signal_all(self, flag) -> bool:
                 """
-                Choose whether to save all signals instead of only the listed ones, and return the choice.
+                Choose whether to save all signals instead of only the listed ones.
+
+                Args:
+                        flag (bool): True to save all signals.
+
+                Returns:
+                        bool: The flag as given.
                 """
                 self._plot_all = flag
 
@@ -523,6 +586,9 @@ class Ngspice:
         def set_output_path(self, output_path) -> None:
                 """
                 Set the folder for the simulation results.
+
+                Args:
+                        output_path (str | Path): Path of the folder.
                 """
                 self._output_path = output_path
 
