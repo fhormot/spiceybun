@@ -111,7 +111,7 @@ class Ngspice:
                 netlist = shlex.quote(self._netlist_output)
 
                 path = folder / 'run_command'
-                path.write_text(f'#!/bin/bash\nngspice -b -o {log} {netlist} -a')
+                path.write_text(f'#!/bin/bash\nngspice -b -o {log} {netlist} -a < /dev/null')
                 path.chmod(0o755)
 
                 return str(path)
@@ -158,7 +158,8 @@ class Ngspice:
                                 '\n\twhile mc_index < mc_runs',
                         ])
 
-                statements.extend(f'\t\t{element}' for element in self._analysis)
+                for element in self._analysis:
+                        statements.extend([f'\t\t{element}', '\t\tif $sim_status', '\t\t\tquit 1', '\t\tend'])
 
                 statements.extend(self._netlist_define_plot(**kwargs))
                 statements.extend(self._netlist_define_measurement_write(**kwargs))
@@ -235,16 +236,18 @@ class Ngspice:
                         dict: stdout, stderr, returncode, result_path, measurement_path and conditions.
 
                 Raises:
-                        RuntimeError: If ngspice fails or writes no measurements.
+                        RuntimeError: If ngspice fails, an analysis is aborted, or results or measurements are missing.
                 """
                 self._netlist = []
 
                 folder = self._run_folder(**kwargs)
                 log_path = folder / 'output.log'
+                result_path = folder / 'output.raw'
                 measurement_path = folder / 'results' / 'measurements.raw'
 
                 measurement_path.parent.mkdir(parents=True, exist_ok=True)
                 log_path.unlink(missing_ok=True)
+                result_path.unlink(missing_ok=True)
                 measurement_path.unlink(missing_ok=True)
 
                 self._include(self._write_netlist_dut(**kwargs))
@@ -263,24 +266,28 @@ class Ngspice:
                 if self.measure.get_measurements() and not measurement_path.exists():
                         raise RuntimeError(f"Spiceybun: ngspice wrote no measurements at {conditions}. Full log: {log_path}")
 
+                if (self._plot_all or self._plots or not self.measure.get_measurements()) and not result_path.exists():
+                        raise RuntimeError(f"Spiceybun: ngspice wrote no results at {conditions}.\n{self._failure_reason(log_path, output.stderr)}\nFull log: {log_path}")
+
                 (folder / 'run.log').write_text(output.stdout)
 
                 return {
                         'stdout': output.stdout,
                         'stderr': output.stderr,
                         'returncode': output.returncode,
-                        'result_path': str(folder / 'output.raw'),
+                        'result_path': str(result_path),
                         'measurement_path': str(measurement_path),
                         'conditions': conditions
                         }
 
         def _failure_reason(self, log_path: Path, stderr: str) -> str:
                 """
-                Get the error lines of a failed simulation from its log, or the end of the log if none are marked as errors.
+                Get the error lines of a failed simulation from its log, with the circuit line they point to, or the end of the log if none are marked as errors.
                 """
                 log = log_path.read_text(errors='replace') if log_path.exists() else ''
                 lines = [line for line in (log + '\n' + stderr).splitlines() if line.strip()]
-                errors = [line for line in lines if re.search(r'error|fatal|could not find|unknown', line, re.IGNORECASE)]
+                marked = [bool(re.search(r'error|fatal|could not find|unknown|no such|aborted|singular', line, re.IGNORECASE)) for line in lines]
+                errors = [line for idx, line in enumerate(lines) if marked[idx] or (idx and marked[idx - 1] and lines[idx - 1].endswith(':'))]
 
                 return '\n'.join(errors[:10] or lines[-10:])
 

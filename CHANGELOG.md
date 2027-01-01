@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning].
 
 ## [UNRELEASED]
 
+### Fixed
+
+- A simulation never waits for typed input
+- `run` raises an error with the reason when an analysis is aborted or no results are written
+- Results of an earlier run are deleted before a new run
+
 ## [0.4.0] - 2027-01-01
 
 ### Added

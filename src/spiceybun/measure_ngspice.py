@@ -15,7 +15,7 @@ class Measure_ngspice():
                 """
                 return self._measure
         
-        def get_results(self) -> object:
+        def get_results(self) -> pd.DataFrame:
                 """
                 Get the results read last.
 
@@ -58,7 +58,7 @@ class Measure_ngspice():
 
                 return measure
 
-        def process_measure(self, path) -> object:
+        def process_measure(self, path) -> pd.DataFrame:
                 """
                 Read a measurement file written by ngspice.
 

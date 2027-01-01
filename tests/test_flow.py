@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -116,3 +118,86 @@ def test_paths_with_spaces(tmp_path, mc, save_all):
     assert (ngspice.get_report()["status"] == "pass").all()
     assert len(ngspice.get_measurements()[0]) == (2 if mc else 1)
     assert list((tmp_path / "My Sim").rglob("output.raw*"))
+
+
+def simulation(tmp_path, extra=""):
+    netlist = tmp_path / "input.spice"
+    netlist.write_text("V1 in 0 1\nR1 in out 1k\nC1 out 0 1n\n" + extra)
+
+    ngspice = Ngspice(netlist)
+    ngspice.set_output_path(tmp_path / "sim")
+    ngspice.add_transient(1e-5)
+    ngspice.save_signal("V(out)")
+
+    return ngspice
+
+
+ABORTS = {
+    "at the start": "V2 in 0 2\n",
+    "halfway": "B1 x 0 V = time > 5u ? (V(x) > 0.5 ? 0 : 1) : 0\nR2 x 0 1k\n",
+}
+
+
+@pytest.mark.parametrize("mc", [False, True])
+@pytest.mark.parametrize("fault", ABORTS.values(), ids=ABORTS.keys())
+def test_aborted_analysis_raises(tmp_path, fault, mc):
+    with pytest.raises(RuntimeError, match="(?s)failed with code 1.*aborted"):
+        simulation(tmp_path, fault).run(mc=mc, mc_runs=2)
+
+
+@pytest.mark.parametrize("signals", [["V(nope)"], ["V(out)", "V(nope)"]])
+def test_unknown_signal_raises_and_old_results_are_gone(tmp_path, signals):
+    result = Path(simulation(tmp_path).run()["result_path"])
+    assert result.exists()
+
+    ngspice = simulation(tmp_path)
+    ngspice._plots = signals
+
+    with pytest.raises(RuntimeError, match="(?s)wrote no results.*nope"):
+        ngspice.run()
+
+    assert not result.exists()
+
+
+def test_measurements_without_signals(tmp_path):
+    ngspice = simulation(tmp_path)
+    ngspice._plots = []
+    ngspice.measure.explicit("meas tran v_end FIND v(out) AT=9u")
+    ngspice.run()
+
+    assert ngspice.get_measurements()[0]["v_end"].notna().all()
+
+
+def test_run_does_not_wait_for_input(tmp_path):
+    netlist = tmp_path / "input.spice"
+    netlist.write_text("V1 in 0 1\nR1 in 0 1k\n.control\nshell cat\n.endc\n")
+
+    script = (
+        "import sys; from spiceybun.ngspice import Ngspice; "
+        "n = Ngspice(sys.argv[1]); n.set_output_path(sys.argv[2]); "
+        "n.add_transient(1e-5); n.save_signal('V(in)'); n.run()"
+    )
+    command = [sys.executable, "-c", script, str(netlist), str(tmp_path / "sim")]
+
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as process:
+        try:
+            assert process.wait(timeout=10) == 0
+        finally:
+            process.stdin.close()
+
+
+@pytest.mark.parametrize("analysis", [("add_dc", "V1", 0, 1, 0.1), ("add_op",)], ids=["dc", "op"])
+def test_aborted_dc_and_op_raise(tmp_path, analysis):
+    ngspice = simulation(tmp_path, ABORTS["at the start"])
+    ngspice._analysis = []
+    method, *arguments = analysis
+    getattr(ngspice, method)(*arguments)
+
+    with pytest.raises(RuntimeError, match="(?s)failed with code 1.*aborted"):
+        ngspice.run()
+
+
+@pytest.mark.parametrize("line, reason", [("D1 out 0 nomodel\n", "nomodel"), (".include nofile.inc\n", "nofile.inc")], ids=["model", "include"])
+def test_missing_file_or_model_gives_reason(tmp_path, line, reason):
+    with pytest.raises(RuntimeError, match=f"(?s)Spiceybun.*{reason}"):
+        simulation(tmp_path, line).run()
