@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning].
 - A simulation never waits for typed input
 - `run` raises an error with the reason when an analysis is aborted or no results are written
 - Results of an earlier run are deleted before a new run
+- The first Monte Carlo run now follows the seed, so results for a given seed shift by one run
 
 ## [0.4.0] - 2027-01-01
 

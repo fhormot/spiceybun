@@ -156,6 +156,7 @@ class Ngspice:
                 [
                     "\n\t* Monte Carlo analysis",
                     f"\tsetseed {kwargs.get('seed', 1)}",
+                    "\treset",
                     f"\tlet mc_runs={kwargs.get('mc_runs', 350)}",
                     "\tlet mc_index=0",
                     "\n\twhile mc_index < mc_runs",
