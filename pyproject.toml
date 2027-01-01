@@ -1,6 +1,6 @@
 [project]
 name = "spiceybun"
-version = "0.3.1"
+version = "0.4.0"
 authors = [
     { name="Filip Hormot", email="f.hormot@gmail.com" },
 ]
@@ -8,7 +8,6 @@ description = "A python verification wrapper for SPICE."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "numpy>=2.4.5",
     "pandas>=3.0.3",
 ]
 license = "MIT"
@@ -24,12 +23,7 @@ dev = [
     "pytest-cov>=7.1.0",
 ]
 
-[tool.pytest.ini_options]
-pythonpath = ["."]
-
 [project.urls]
 Homepage = "https://github.com/fhormot/spiceybun"
 Issues = "https://github.com/fhormot/spiceybun/issues"
 
-[tool.setuptools.packages.find]
-where = ["src"]
