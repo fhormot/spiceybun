@@ -3,6 +3,7 @@ import shlex
 import subprocess
 import warnings
 from itertools import product
+from math import isfinite
 from pathlib import Path
 
 import pandas as pd
@@ -517,8 +518,21 @@ class Ngspice:
                 dict: The name and value of the temperature variable.
 
         Raises:
-                ValueError: If the list is empty.
+                ValueError: If the list is empty, or a temperature is not a number.
         """
+        values = temperature if isinstance(temperature, list) else [temperature]
+
+        for value in values:
+            try:
+                valid = isfinite(float(value))
+            except (TypeError, ValueError):
+                valid = False
+
+            if not valid:
+                raise ValueError(
+                    f"Spiceybun: temperature must be a number, not {value!r}."
+                )
+
         return self._set_or_add(
             self._variables, "temperature", "temperature", temperature
         )
@@ -678,7 +692,7 @@ class Ngspice:
         """
         self._output_path = output_path
 
-    def _check(self, mc: bool, mc_runs: int) -> None:
+    def _check(self, mc_runs: int, seed: int) -> None:
         """
         Check the settings before anything is written or simulated.
         """
@@ -697,8 +711,11 @@ class Ngspice:
         if empty:
             raise ValueError(f"Spiceybun: no value set for {', '.join(empty)}.")
 
-        if mc and mc_runs < 1:
-            raise ValueError(f"Spiceybun: mc_runs must be at least 1, not {mc_runs}.")
+        for name, value in {"mc_runs": mc_runs, "seed": seed}.items():
+            if not isinstance(value, int) or value < 1:
+                raise ValueError(
+                    f"Spiceybun: {name} must be a whole number of at least 1, not {value!r}."
+                )
 
         for library in self._libraries:
             path = Path(library.get_name())
@@ -727,11 +744,11 @@ class Ngspice:
                 dict: stdout, stderr, returncode, result_path, measurement_path and conditions. With more than one combination, each is a list with one value per run.
 
         Raises:
-                ValueError: If there is no analysis, nothing to save, a variable without a value, no Monte Carlo run, or a measurement needs an analysis that was not added.
+                ValueError: If there is no analysis, nothing to save, a variable without a value, `mc_runs` or `seed` is not a whole number of at least 1, or a measurement needs an analysis that was not added.
                 FileNotFoundError: If a library given with its full path does not exist.
                 RuntimeError: If ngspice fails or writes no results.
         """
-        self._check(mc, mc_runs)
+        self._check(mc_runs, seed)
 
         options = {"mc": mc, "mc_runs": mc_runs, "seed": seed}
         combinations = list(

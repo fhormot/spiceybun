@@ -236,7 +236,11 @@ def without_signal(ngspice):
         (without_signal, {}, ValueError, "no signal or measurement"),
         (lambda n: n.set_variable("r", ""), {}, ValueError, "no value set for r"),
         (lambda n: n.set_variable("r", [1, ""]), {}, ValueError, "no value set for r"),
-        (lambda n: None, {"mc": True, "mc_runs": 0}, ValueError, "at least 1"),
+        (lambda n: None, {"mc": True, "mc_runs": 0}, ValueError, "mc_runs must be"),
+        (lambda n: None, {"mc": True, "mc_runs": 2.5}, ValueError, "mc_runs must be"),
+        (lambda n: None, {"mc": True, "mc_runs": "5"}, ValueError, "mc_runs must be"),
+        (lambda n: None, {"mc": True, "seed": "abc"}, ValueError, "seed must be"),
+        (lambda n: None, {"mc": True, "seed": 0}, ValueError, "seed must be"),
         (
             lambda n: n.add_library("/nowhere/a.lib", "tt"),
             {},
@@ -261,3 +265,14 @@ def test_wrong_setup_keeps_earlier_results(tmp_path, change, options, error, rea
 def test_missing_spiceinit_raises(tmp_path):
     with pytest.raises(FileNotFoundError, match="nowhere"):
         simulation(tmp_path, DIVIDER).add_spiceinit(tmp_path / "nowhere")
+
+
+@pytest.mark.parametrize("temperature", ["hot", "", None, float("nan"), [27, "hot"]])
+def test_temperature_that_is_not_a_number_raises(tmp_path, temperature):
+    with pytest.raises(ValueError, match="temperature must be a number"):
+        simulation(tmp_path, DIVIDER).set_temperature(temperature)
+
+
+@pytest.mark.parametrize("temperature", [27, -40.5, "80", ["-40", 125]])
+def test_temperature_as_number_or_text_is_accepted(tmp_path, temperature):
+    simulation(tmp_path, DIVIDER).set_temperature(temperature)

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning].
 - Incomplete measurements and signals that are not text raise a clear error when added
 - `run` checks the settings before it starts: analysis, signals, variables, Monte Carlo runs and library files
 - `add_spiceinit` raises an error when the file does not exist
+- A temperature, `mc_runs` or `seed` that is not a valid number raises a `ValueError`
 
 ## [0.4.0] - 2027-01-01
 
